@@ -1415,6 +1415,14 @@
       margin: 4px 0
     }
 
+    /* a mask's adjustments: favourites and reordering */
+    .adjrow .row .star { cursor: pointer; opacity: .35; margin-right: 4px; font-size: 11px }
+    .adjrow .row .star.on { opacity: 1; color: var(--accent, #e9a23b) }
+    .adjrow:hover .row .star { opacity: .8 }
+    .adjrow.drag { cursor: grab; border-left: 2px solid rgba(233, 162, 59, .35); padding-left: 4px }
+    .adjrow.lift { opacity: .4 }
+    .adjrow.over { box-shadow: 0 -2px 0 var(--accent, #e9a23b) }
+
     /* AI masks */
     .chip.ai { border-style: dashed }
     .aistatus { display: none; color: var(--accent, #e9a23b) }

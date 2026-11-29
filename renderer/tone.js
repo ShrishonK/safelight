@@ -224,7 +224,10 @@ void main(){
   }
   c *= exp2(ln - l);
   if(uCon!=0.) c = 0.18*pow(max(c,1e-5)/0.18, vec3(1.+uCon*0.7));
-  o = vec4(max(c,0.),1.);
+  // alpha: the toned frame's base layer (its brightness without the fine detail),
+  // which the developer's local tone sliders work on the way these did
+  float lo = log2(max(luma(max(c,0.)),1e-6)) - LOG_MID;
+  o = vec4(max(c,0.), uRegional>0.5 ? lo - D : lo);
 }`;
 
 function toneInit() {

@@ -12,6 +12,8 @@
      1  (no "v" field) everything up to Safelight 1.10
      2  Phase 1: profile { id, amount }, wbMode, v
      3  Phase 2: masks are component lists (maskmodel.js)
+     4  Phase 5: a mask's full adjustment set (maskmodel.js ADJ_DEFAULTS);
+        masks from before keep their old arithmetic (adj.legacyTone)
 
    Global sliders keep their stored scale (-1..1 for tone and
    presence, EV for exposure); only their on-screen display is
@@ -26,11 +28,17 @@
 'use strict';
 
 (function (root) {
-  const SCHEMA_VERSION = 3;
+  const SCHEMA_VERSION = 4;
   const PROFILE_DEFAULT = { id: 'sl-standard', amount: 100 };
   const WB_MODES = ['asShot', 'auto', 'custom'];
 
   const clone = o => JSON.parse(JSON.stringify(o));
+  const MMod = () => root.MASKMODEL || (typeof require === 'function' ? require('./maskmodel.js') : null);
+  /* v3 -> v4: every mask gets the full adjustment set (see maskmodel.upgradeAdj) */
+  function upgradeMaskAdj(masks) {
+    const MM = MMod(); if (!MM || !MM.upgradeAdj) return;
+    for (const m of masks) if (m && typeof m === 'object') m.adj = MM.upgradeAdj(m.adj);
+  }
 
   /* returns a new object in the current shape; never mutates its input */
   function migrateSettings(input) {
@@ -54,6 +62,7 @@
       const MM = root.MASKMODEL || (typeof require === 'function' ? require('./maskmodel.js') : null);
       if (MM) s.masks = MM.migrateMasks(s.masks);
     }
+    if (from < 4 && Array.isArray(s.masks)) upgradeMaskAdj(s.masks);
     // tidy whatever is there, whichever version it came from
     if (s.profile) {
       if (typeof s.profile.id !== 'string' || !s.profile.id) s.profile.id = PROFILE_DEFAULT.id;
@@ -74,6 +83,7 @@
       const MM = root.MASKMODEL || (typeof require === 'function' ? require('./maskmodel.js') : null);
       if (MM) s.masks = MM.migrateMasks(s.masks);
     }
+    if (Array.isArray(s.masks)) upgradeMaskAdj(s.masks);
     if (from < 2 && s.profile && typeof s.profile === 'object') {
       const a = Number(s.profile.amount);
       s.profile = { id: String(s.profile.id || PROFILE_DEFAULT.id), amount: isFinite(a) ? Math.max(0, Math.min(200, a)) : 100 };

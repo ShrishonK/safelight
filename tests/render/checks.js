@@ -158,6 +158,84 @@
     im.s = defaults();
   }
 
+  // local adjustments (Phase 5): per-pixel parameters
+  {
+    selectImage(A.imgs.indexOf(im)); await sleep(50);
+    const R = MASKMODEL;
+    const full = () => Object.assign(R.newComp('linear', 'add', { x0: 0, y0: -1, x1: 0, y1: -0.5 }), { space: 'src' });   // covers everything
+    const mask = (adj, amount) => { const m = R.newMask('m', [full()], Object.assign(defMaskAdj(), adj)); if (amount !== undefined) m.amount = amount; return m; };
+    const mean = (px, k) => stats(px, PATCH[k]).mean;
+    let a = render({ masks: [mask({ highlights: -1 })] }), g = render({ highlights: -1 });
+    check('Local Highlights is the same regional curve as the global slider', Math.abs(mean(a, 'bright') - mean(g, 'bright')) < 3 && stats(a, PATCH.bright).sd > b('bright').sd * 0.6, `local ${mean(a, 'bright').toFixed(1)}, global ${mean(g, 'bright').toFixed(1)}`);
+    a = render({ masks: [mask({ shadows: 1 })] }); g = render({ shadows: 1 });
+    check('Local Shadows matches the global slider', Math.abs(mean(a, 'dark') - mean(g, 'dark')) < 3, `local ${mean(a, 'dark').toFixed(1)}, global ${mean(g, 'dark').toFixed(1)}`);
+    a = render({ masks: [mask({ whites: -1 })] });
+    check('Local Whites pulls the top end down', mean(a, 'bright') < b('bright').mean - 5);
+    a = render({ masks: [mask({ blacks: -1 })] });
+    check('Local Blacks deepens the darkest tones', mean(a, 'dark') < b('dark').mean - 2);
+    a = render({ masks: [mask({ clarity: 1 })] });
+    check('Local Clarity adds midtone local contrast', stats(a, PATCH.mid).sd > b('mid').sd * 1.1, `sd ${b('mid').sd.toFixed(1)} -> ${stats(a, PATCH.mid).sd.toFixed(1)}`);
+    a = render({ masks: [mask({ texture: 1 })] });
+    check('Local Texture adds fine detail', stats(a, PATCH.mid).sd > b('mid').sd * 1.05);
+    a = render({ masks: [mask({ dehaze: 1 })] });
+    check('Local Dehaze clears a hazy area (without blacking it out)', (stats(a, PATCH.hazy).sd > b('hazy').sd * 1.1 || mean(a, 'hazy') < b('hazy').mean - 6) && mean(a, 'hazy') > 40 && mean(a, 'mid') > 20, `mean ${b('hazy').mean.toFixed(1)} -> ${mean(a, 'hazy').toFixed(1)}`);
+    g = render({ dehaze: 1 });
+    check('Local Dehaze is close to the global one', Math.abs(mean(a, 'hazy') - mean(g, 'hazy')) < 25, `local ${mean(a, 'hazy').toFixed(1)}, global ${mean(g, 'hazy').toFixed(1)}`);
+    a = render({ masks: [mask({ sharpness: -1 })] });
+    check('Negative Sharpness softens', stats(a, PATCH.mid).sd < b('mid').sd * 0.95);
+    a = render({ masks: [mask({ noise: 1 })] });
+    check('Noise smooths grain', stats(a, PATCH.mid).sd < b('mid').sd * 0.95, `sd ${b('mid').sd.toFixed(1)} -> ${stats(a, PATCH.mid).sd.toFixed(1)}`);
+    // Amount scales every slider; overlapping masks add
+    const e1 = render({ masks: [mask({ exposure: 1, clarity: .5 })] });
+    a = render({ masks: [mask({ exposure: 2, clarity: 1 }, 50)] });
+    check('Amount scales every slider (Amount 50 of +2 EV = +1 EV)', Math.abs(mean(a, 'mid') - mean(e1, 'mid')) < 2 && Math.abs(stats(a, PATCH.mid).sd - stats(e1, PATCH.mid).sd) < 1.5);
+    a = render({ masks: [mask({ exposure: .5 }, 200)] });
+    const e1b = render({ masks: [mask({ exposure: 1 })] });
+    check('Amount goes to 200', Math.abs(mean(a, 'mid') - mean(e1b, 'mid')) < 2);
+    a = render({ masks: [mask({ exposure: .5 }), mask({ exposure: .5 })] });
+    check('Overlapping masks add up', Math.abs(mean(a, 'mid') - mean(e1b, 'mid')) < 2, `${mean(a, 'mid').toFixed(1)} vs ${mean(e1b, 'mid').toFixed(1)}`);
+    // a mask from before 1.12 keeps its old arithmetic
+    const old = R.newMask('m', [full()], R.upgradeAdj({ exposure: 1, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temp: 0, tint: 0, texture: 0, nr: 1, sharp: 1 }));
+    check('Masks from before 1.12 are marked to keep their arithmetic', old.adj.legacyTone === true);
+    a = render({ masks: [old] });
+    check('…and still render (+1 EV the old way)', Math.abs(mean(a, 'mid') - mean(e1b, 'mid')) < 3);
+    // colour: a small two-tone frame (orange | dark grey)
+    const W5 = 64, H5 = 32, h5 = new Uint16Array(W5 * H5 * 4);
+    for (let y = 0; y < H5; y++) for (let x = 0; x < W5; x++) {
+      const q = (y * W5 + x) * 4, col = x < 32 ? [0.40, 0.16, 0.04] : [0.012, 0.012, 0.012];
+      h5[q] = toHalf(col[0]); h5[q + 1] = toHalf(col[1]); h5[q + 2] = toHalf(col[2]); h5[q + 3] = ONE;
+    }
+    const im5 = imageFromLinear('p5-colour', W5, H5, h5, {});
+    const rgbAt = (over, x) => {
+      const saved = im5.s; im5.s = Object.assign(defaults(), over || {}); uploadLUT();
+      const Rr = develop(im5, W5, H5, [1, 1], [.5, .5], true), px = new Uint8Array(W5 * H5 * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, Rr.out.fb); gl.readPixels(0, 0, W5, H5, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      im5.s = saved; uploadLUT(); freeExport();
+      const i = (16 * W5 + x) * 4; return [px[i], px[i + 1], px[i + 2]];
+    };
+    const o0 = rgbAt({}, 16), o1 = rgbAt({ masks: [mask({ hue: 180 })] }, 16);
+    check('Hue 180 turns orange to its opposite', o0[0] > o0[2] + 40 && o1[2] > o1[0] + 20, `${o0} -> ${o1}`);
+    const o2 = rgbAt({ masks: [mask({ saturation: -1 })] }, 16);
+    check('Saturation -100 makes it grey', Math.max(...o2) - Math.min(...o2) < 4, String(o2));
+    const g0 = rgbAt({}, 48), g1 = rgbAt({ masks: [mask({ shHue: 220, shSat: 100 })] }, 48), o3 = rgbAt({ masks: [mask({ shHue: 220, shSat: 100 })] }, 16);
+    check('Local grading tints the shadows', g1[2] > g1[0] + 6 && Math.abs(g0[0] - g0[2]) < 3, `${g0} -> ${g1}`);
+    const c1 = rgbAt({ masks: [mask({ colorH: 220, colorS: 100 })] }, 48);
+    const lum3 = q => 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2];
+    check('Color tints toward the colour and keeps the brightness', c1[2] > c1[0] + 4 && c1[2] < 120 && Math.abs(lum3(c1) - lum3(g0)) < 8, `${g0} -> ${c1}`);
+    // favourites and the slider order are remembered
+    const keep = { fav: localStorage.getItem('safelight.maskAdj.fav'), order: localStorage.getItem('safelight.maskAdj.order') };
+    ADJUI.save('fav', ['clarity']); ADJUI.save('order', ['dehaze', 'exposure']);
+    im.s = Object.assign(defaults(), { masks: [mask({})] }); A.selMask = 0; A.selComp = 0;
+    ADJUI.view = 'fav'; rebuildMasks();
+    const rows = [...document.querySelectorAll('#maskHost .adjrow')].map(r => r.dataset.k);
+    check('Favorites shows only the starred sliders', rows.length === 1 && rows[0] === 'clarity', rows.join(','));
+    check('The slider order is remembered', adjOrder()[0] === 'dehaze' && adjOrder()[1] === 'exposure' && adjOrder().length === MASKMODEL.ADJ_SPEC.length);
+    ADJUI.view = 'all'; rebuildMasks();
+    check('All shows every slider', document.querySelectorAll('#maskHost .adjrow').length === MASKMODEL.ADJ_SPEC.length);
+    ['fav', 'order'].forEach(k => { if (keep[k] == null) localStorage.removeItem('safelight.maskAdj.' + k); else localStorage.setItem('safelight.maskAdj.' + k, keep[k]); });
+    im.s = defaults(); A.selMask = -1; rebuildMasks();
+  }
+
   // manual mask tools (Phase 3), on a red | blue frame
   {
     const W3 = 200, H3 = 100, h3 = new Uint16Array(W3 * H3 * 4);
@@ -210,7 +288,7 @@
   }
 
   // schema
-  check('Old settings are migrated on the way in', SCHEMA.migrateSettings({ exposure: 1 }).v === 3);
+  check('Old settings are migrated on the way in', SCHEMA.migrateSettings({ exposure: 1 }).v === SCHEMA.SCHEMA_VERSION && SCHEMA.SCHEMA_VERSION === 4);
   check('No WebGL errors', gl.getError() === 0);
   return { results, errors };
 })()

@@ -6,7 +6,7 @@ const S = require('../../renderer/schema.js');
 test('v1 settings gain a version, the Standard profile and a white-balance mode', () => {
   const v1 = { exposure: 0.5, contrast: 0.2, masks: [] };
   const v2 = S.migrateSettings(v1);
-  assert.strictEqual(v2.v, 3);
+  assert.strictEqual(v2.v, S.SCHEMA_VERSION);
   assert.deepStrictEqual(v2.profile, { id: 'sl-standard', amount: 100 });
   assert.strictEqual(v2.wbMode, 'asShot');
   assert.strictEqual(v2.exposure, 0.5);

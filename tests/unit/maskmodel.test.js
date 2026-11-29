@@ -30,7 +30,7 @@ test('1.x masks become component lists that keep their behaviour', () => {
 
 test('migration happens through the settings schema and is idempotent', () => {
   const s = S.migrateSettings({ masks: old });
-  assert.strictEqual(s.v, 3);
+  assert.strictEqual(s.v, S.SCHEMA_VERSION);
   assert.ok(Array.isArray(s.masks[0].comps));
   assert.deepStrictEqual(S.migrateSettings(s), s);
 });
@@ -70,4 +70,30 @@ test('shape key ignores adjustments and Amount, follows components', () => {
   assert.strictEqual(M.shapeKey(m), k);
   m.comps[0].p.rx = .4;
   assert.notStrictEqual(M.shapeKey(m), k);
+});
+
+test('v4: every mask gets the full adjustment set; old masks keep their arithmetic', () => {
+  const s = S.migrateSettings({ v: 3, masks: [
+    { id: 'a', name: 'a', comps: [], adj: { exposure: 0.5, highlights: -0.3, nr: 1.5 } },
+    { id: 'b', name: 'b', comps: [], adj: { nr: 1, sharp: 1 } }
+  ] });
+  const a = s.masks[0].adj, b = s.masks[1].adj;
+  for (const k of ['whites', 'blacks', 'clarity', 'dehaze', 'hue', 'moire', 'defringe', 'shHue', 'cgBal']) assert.ok(k in a, k);
+  assert.strictEqual(a.exposure, 0.5);
+  assert.strictEqual(a.nr, 1.5, 'the old denoise multiplier is kept');
+  assert.strictEqual(a.legacyTone, true, 'a mask that used the tone sliders keeps the old arithmetic');
+  assert.strictEqual(b.legacyTone, false, 'an untouched one uses the new');
+  assert.deepStrictEqual(S.migrateSettings(s), s);
+});
+
+test('v4: a new mask in a preset is not mistaken for an old one', () => {
+  const adj = Object.assign({}, M.ADJ_DEFAULTS, { exposure: 1, clarity: 0.4 });
+  const p = S.migratePartial({ masks: [{ id: 'n', name: 'n', comps: [], adj }] });
+  assert.strictEqual(p.masks[0].adj.legacyTone, false);
+  assert.strictEqual(p.masks[0].adj.clarity, 0.4);
+});
+
+test('v4: the slider list covers every adjustment', () => {
+  const keys = new Set([...M.ADJ_SPEC, ...M.GRADE_SPEC].map(r => r[0]));
+  for (const k of Object.keys(M.ADJ_DEFAULTS)) if (!['nr', 'sharp', 'legacyTone'].includes(k)) assert.ok(keys.has(k), k);
 });
