@@ -19,6 +19,12 @@ app.on('browser-window-created', (_e, win) => {
   win.webContents.once('did-finish-load', async () => {
     try {
       const r = await win.webContents.executeJavaScript(fs.readFileSync(path.join(__dirname, 'checks.js'), 'utf8'));
+      // the AI masks run their networks on the CPU here: set SAFELIGHT_AI_TESTS=0 to skip them
+      if (process.env.SAFELIGHT_AI_TESTS !== '0') {
+        const fx = require('url').pathToFileURL(path.join(__dirname, '..', 'fixtures') + path.sep).href;
+        const r2 = await win.webContents.executeJavaScript(`const FIXTURES = ${JSON.stringify(fx)};\n` + fs.readFileSync(path.join(__dirname, 'aichecks.js'), 'utf8'));
+        r.results.push(...r2.results); r.errors = (r.errors || []).concat(r2.errors || []);
+      }
       let failed = 0;
       for (const c of r.results) {
         console.log(`${c.ok ? 'ok  ' : 'FAIL'}  ${c.name}${c.detail ? '  — ' + c.detail : ''}`);
@@ -30,4 +36,4 @@ app.on('browser-window-created', (_e, win) => {
     } catch (e) { console.log('harness error: ' + (e && e.message)); finish(2); }
   });
 });
-setTimeout(() => { console.log('timed out'); finish(3); }, 180000);
+setTimeout(() => { console.log('timed out'); finish(3); }, 900000);

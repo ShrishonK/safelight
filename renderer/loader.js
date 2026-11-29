@@ -78,7 +78,7 @@ function captureBrushes(im) {
   const keys = usedBitmapKeys(im), out = {};
   for (const k of keys) {
     const b = im.bitmaps && im.bitmaps[k];
-    if (b && b.canvas && b.canvas.width > 1) out[k] = { data: b.canvas.toDataURL('image/png'), space: b.space || 'src' };
+    if (b && b.canvas && b.canvas.width > 1) out[k] = Object.assign({ data: b.canvas.toDataURL('image/png'), space: b.space || 'src' }, b.rect ? { rect: b.rect } : {});
     else if (im.bitmapData && im.bitmapData[k]) out[k] = im.bitmapData[k];
   }
   im.bitmapData = out;
@@ -738,6 +738,7 @@ function warmBrushes(im) {
       const b = ensureBitmap(im, key, (v && v.space) || 'frame', img.naturalWidth, img.naturalHeight);
       b.ctx.clearRect(0, 0, b.canvas.width, b.canvas.height);
       b.ctx.drawImage(img, 0, 0, b.canvas.width, b.canvas.height);
+      if (v && v.rect) b.rect = v.rect;
       b.ver = (b.ver || 0) + 1;
     }
   })().catch(e => console.warn('mask paint restore failed', e)).finally(() => {

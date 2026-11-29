@@ -45,12 +45,12 @@
     color: { label: 'Color range', p: () => ({ hue: 210, tol: 30, satMin: .08, samples: [], refine: 50 }) },
     depth: { label: 'Depth range', p: () => ({ lo: 0, hi: .4, feather: .1, key: 'depth' }) },
     ref: { label: 'Another mask', p: () => ({ mask: '' }) },
-    'ai.subject': { label: 'Subject', p: () => ({ key: '' }) },
-    'ai.background': { label: 'Background', p: () => ({ key: '' }) },
-    'ai.sky': { label: 'Sky', p: () => ({ key: '' }) },
-    'ai.object': { label: 'Object', p: () => ({ key: '', box: null, points: [] }) },
-    'ai.person': { label: 'Person', p: () => ({ key: '', person: 0, part: 'person' }) },
-    'ai.landscape': { label: 'Landscape', p: () => ({ key: '', cls: 'sky' }) }
+    'ai.subject': { label: 'Subject', p: () => ({ key: 'ai:subject', ch: 0, refine: true }) },
+    'ai.background': { label: 'Background', p: () => ({ key: 'ai:subject', ch: 0, refine: true }) },
+    'ai.sky': { label: 'Sky', p: () => ({ key: 'ai:segA', ch: 0, refine: true }) },
+    'ai.object': { label: 'Object', p: () => ({ key: '', ch: 0, box: null, points: [], refine: true }) },
+    'ai.person': { label: 'Person', p: () => ({ key: 'ai:p1A', ch: 0, person: 1, part: 'person', refine: true }) },
+    'ai.landscape': { label: 'Landscape', p: () => ({ key: 'ai:segA', ch: 0, cls: 'sky', refine: true }) }
   };
 
   function newComp(tool, op, p) {

@@ -851,7 +851,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       case 'export-all': exportDialog('all'); break;
       case 'export-selected': exportDialog('selected'); break;
       case 'convert-raw': convertRaw(); break;
-      case 'select-subject': selectSubject(); break;
+      case 'select-subject': aiCreate('ai.subject'); break;
       case 'save-sidecar': saveSidecar(); break;
       case 'save-preset': savePresetAs(true); break;
       case 'new-preset': savePresetAs(false); break;

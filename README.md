@@ -158,6 +158,15 @@ drag a box to sample an area; **Refine** tightens it. **Luminance Range** and **
 range bar with falloff handles — click the photo to centre the range on that tone or distance —
 and **Show luminance/depth map** to see what they're reading.
 
+**AI masks** — **Subject**, **Sky**, **Background**, **Objects** (click, or drag a box; Shift-click to add,
+Alt-click to take away), **People** (each person, and their face skin, body skin, eyebrows, eye sclera,
+iris and pupil, lips, teeth, hair and clothes), **Landscape** (sky, water, vegetation, mountains,
+natural ground, artificial ground, architecture) and **Depth**. Every model ships with the app and runs
+on your machine — on the GPU (WebGPU) when there is one — in a background worker, so editing never
+waits. Each photo is analysed once; the maps are saved with the edit, in the photo's own coordinates,
+and refined against the photo at full resolution when they're drawn, so edges hold up at 1:1 and in
+exports. Models, sources and licences: `renderer/vendor/models/MODELS.md`.
+
 **Neural denoise on one photo** — **Neural denoise…** in Detail denoises the photo on screen the same
 way Denoise all does, in the background: the denoised file (`.fedr`) takes the photo's place in its
 folder with your edits still live on top, and the original (raw or JPEG) moves into **Originals**,
@@ -240,6 +249,10 @@ renderer/maskgpu.js       masks into texture layers (one pass per component)
 renderer/maskui.js        the Masks panel and on-photo handles
 renderer/brushgpu.js      vector brush strokes, painted on the GPU (flow, density, auto mask)
 renderer/masktools.js     colour sampling, luminance and depth range bars
+renderer/aimasks.js       AI masks: analysis, people and their parts, pickers, objects
+renderer/aiworker.js      the AI masks' networks, in a worker
+renderer/aigpu.js         AI maps refined against the photo at full resolution (guided filter)
+renderer/vendor/models/   bundled networks and MODELS.md (sources, licences)
 tests/                    npm test (unit) and npm run test:render (headless render checks)
 renderer/denoisecore.js   the tiled network pass, shared by the page (GPU) and the denoise worker
 renderer/gpuhost.js       the batch's GPU runtime in a frame of its own, rebuilt if the GPU is lost

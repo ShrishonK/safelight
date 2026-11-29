@@ -914,6 +914,7 @@ function initGL() {
   if (typeof toneInit === 'function') toneInit();
   if (typeof maskGpuInit === 'function') maskGpuInit();
   if (typeof brushInit === 'function') brushInit();
+  if (typeof aiGpuInit === 'function') aiGpuInit();
   LUTTEX = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, LUTTEX);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -1292,6 +1293,15 @@ function buildPanels() {
       c.onclick = () => addMask(t); add.append(c);
     });
     b.append(add);
+    // AI masks (aimasks.js): the networks run in a worker, the status line says what they're doing
+    const ai = document.createElement('div'); ai.className = 'grp';
+    [['ai.subject', 'Subject'], ['ai.sky', 'Sky'], ['ai.background', 'Background'], ['ai.object', 'Objects'], ['ai.person', 'People'], ['ai.landscape', 'Landscape']].forEach(([t, n]) => {
+      const c = document.createElement('div'); c.className = 'chip ai'; c.textContent = '+ ' + n;
+      c.onclick = () => addMask(t); ai.append(c);
+    });
+    b.append(ai);
+    const st = document.createElement('div'); st.className = 'hint aistatus'; st.id = 'aiStatus'; b.append(st);
+    const pk = document.createElement('div'); pk.className = 'aipick'; pk.id = 'aiPick'; b.append(pk);
     const list = document.createElement('div'); list.className = 'mlist'; list.id = 'maskList'; b.append(list);
     const host = document.createElement('div'); host.id = 'maskHost'; b.append(host);
   });
