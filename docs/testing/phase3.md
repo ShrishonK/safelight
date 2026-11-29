@@ -37,7 +37,7 @@ Windows first (desktop with the RTX 3060, then the Iris Xe laptop), then macOS. 
 
 ## Depth Range
 - [ ] Without a depth map the panel offers *Estimate depth* (Phase 4 fills this in)
-- [ ] With one: range bar works like luminance (near on the right); *Show depth map* overlays it
+- [ ] With one: range bar works like luminance (near on the left, far on the right); *Show depth map* overlays it
 - [ ] Click a near object: the range centres on its distance
 
 ## Shortcuts and overlay
