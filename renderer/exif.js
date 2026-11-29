@@ -101,7 +101,10 @@ function captureInfo(im) {
   const c = {};
   const e = im.exif;
   if (e) {
-    c.camera = [e.make, e.model].filter(Boolean).join(' ').replace(/(\w+) \1/i, '$1');
+    // "Canon" + "Canon EOS R5" -> "Canon EOS R5"; "NIKON CORPORATION" + "NIKON D3S" -> "NIKON D3S"
+    const make = String(e.make || '').trim(), model = String(e.model || '').trim();
+    const mk1 = make.split(/\s+/)[0] || '';
+    c.camera = mk1 && model.toLowerCase().startsWith(mk1.toLowerCase()) ? model : [make, model].filter(Boolean).join(' ');
     c.lens = e.lens || '';
     c.shutterText = fmtShutter(e.shutter);
     c.apertureText = e.aperture ? 'f/' + (Math.round(e.aperture * 10) / 10) : null;

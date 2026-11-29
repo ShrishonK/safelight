@@ -1,0 +1,125 @@
+/* Runs inside the Safelight window (see main.js). Builds synthetic linear
+   frames in memory, so no image files are needed, and measures what each
+   control does to the developed pixels. */
+(async () => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const errors = [];
+  const origErr = console.error;
+  console.error = (...a) => { errors.push(a.map(x => x && x.stack ? x.stack : String(x)).join(' ').slice(0, 300)); origErr(...a); };
+  const results = [];
+  const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail: detail || '' });
+  await sleep(600);
+
+  const W = 256, H = 192, ONE = toHalf(1);
+  let seed = 5; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  /* rows 0-63: a ramp from 1/1000 to 4x white; rows 64-191: four textured patches */
+  const PATCH = { dark: [0, 64, 64, 128], mid: [64, 64, 128, 128], bright: [128, 64, 192, 128], hazy: [192, 64, 256, 128] };
+  function frame(cast) {
+    cast = cast || [1, 1, 1];
+    const h = new Uint16Array(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let v, col = [1, 1, 1];
+      if (y < 64) v = 0.001 * Math.pow(4000, x / (W - 1));
+      else if (y >= 128) { v = 0.18; col = [1, 1, 1]; if (x >= 96 && x < 160 && y >= 144 && y < 176) v = 0.18; }   // a grey card row
+      else {
+        const t = (rnd() - 0.5) * 0.25 + ((x >> 3) % 2 ? 0.08 : -0.08);   // fine grain + a coarse pattern
+        if (x < 64) v = 0.01 * (1 + t);
+        else if (x < 128) v = 0.18 * (1 + t);
+        else if (x < 192) v = 0.75 * (1 + t);
+        else { v = 0.35 + 0.05 * t; col = [0.95, 1, 1.08]; }               // low contrast under a pale veil
+      }
+      const q = (y * W + x) * 4;
+      for (let c = 0; c < 3; c++) h[q + c] = toHalf(Math.max(0, v * col[c] * cast[c]));
+      h[q + 3] = ONE;
+    }
+    return h;
+  }
+  const im = imageFromLinear('test-frame', W, H, frame(), {});
+  A.imgs.push(im); selectImage(A.imgs.length - 1);
+  await sleep(200);
+
+  function render(over) {
+    const saved = im.s;
+    im.s = Object.assign(defaults(), over || {});
+    uploadLUT();
+    const R = develop(im, W, H, [1, 1], [.5, .5], true);
+    const px = new Uint8Array(W * H * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, R.out.fb);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    im.s = saved; uploadLUT(); freeExport();
+    return px;
+  }
+  const L = (px, i) => 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+  function stats(px, r) {
+    const [x0, y0, x1, y1] = r; let s = 0, s2 = 0, n = 0;
+    for (let y = y0 + 2; y < y1 - 2; y++) for (let x = x0 + 2; x < x1 - 2; x++) { const v = L(px, (y * W + x) * 4); s += v; s2 += v * v; n++; }
+    const m = s / n; return { mean: m, sd: Math.sqrt(Math.max(0, s2 / n - m * m)) };
+  }
+  const base = render();
+  const b = k => stats(base, PATCH[k]);
+
+  // regional tone
+  let p = render({ highlights: -1 });
+  check('Highlights -100 darkens bright areas', stats(p, PATCH.bright).mean < b('bright').mean - 12, `${b('bright').mean.toFixed(1)} -> ${stats(p, PATCH.bright).mean.toFixed(1)}`);
+  check('Highlights -100 leaves shadows alone', Math.abs(stats(p, PATCH.dark).mean - b('dark').mean) < 2);
+  check('Highlights -100 keeps local contrast in the highlights (regional, not a flat curve)', stats(p, PATCH.bright).sd > b('bright').sd * 0.6, `sd ${b('bright').sd.toFixed(1)} -> ${stats(p, PATCH.bright).sd.toFixed(1)}`);
+  p = render({ shadows: 1 });
+  check('Shadows +100 lifts dark areas', stats(p, PATCH.dark).mean > b('dark').mean + 8, `${b('dark').mean.toFixed(1)} -> ${stats(p, PATCH.dark).mean.toFixed(1)}`);
+  check('Shadows +100 leaves highlights alone', Math.abs(stats(p, PATCH.bright).mean - b('bright').mean) < 4);
+  p = render({ whites: -1 }); check('Whites -100 pulls the top end down', stats(p, PATCH.bright).mean < b('bright').mean - 5);
+  p = render({ blacks: -1 }); check('Blacks -100 deepens the darkest tones', stats(p, PATCH.dark).mean < b('dark').mean - 2);
+
+  // no tone inversion along the ramp, even with everything at an extreme
+  for (const set of [{ highlights: -1, whites: -1 }, { highlights: -1, shadows: 1, whites: -1, blacks: -1, clarity: 0.5 }, { highlights: 1, whites: 1, shadows: -1, blacks: 1 }]) {
+    p = render(set);
+    let prev = -1, worst = 0;
+    for (let x = 4; x < W - 4; x++) { const v = L(p, (32 * W + x) * 4); worst = Math.min(worst, v - prev); prev = Math.max(prev, v); }
+    check('Ramp stays in order with ' + JSON.stringify(set), worst > -3, 'largest step back ' + worst.toFixed(1) + ' levels');
+  }
+
+  // presence
+  p = render({ clarity: 1 }); const pc = render({ clarity: -1 });
+  check('Clarity +100 adds midtone local contrast', stats(p, PATCH.mid).sd > b('mid').sd * 1.1, `sd ${b('mid').sd.toFixed(1)} -> ${stats(p, PATCH.mid).sd.toFixed(1)}`);
+  check('Clarity -100 softens it', stats(pc, PATCH.mid).sd < b('mid').sd * 0.95, `sd -> ${stats(pc, PATCH.mid).sd.toFixed(1)}`);
+  p = render({ texture: 1 }); check('Texture +100 adds fine detail', stats(p, PATCH.mid).sd > b('mid').sd * 1.05);
+  p = render({ dehaze: 1 }); check('Dehaze +100 adds contrast to a hazy area', stats(p, PATCH.hazy).sd > b('hazy').sd * 1.15 || stats(p, PATCH.hazy).mean < b('hazy').mean - 8, `mean ${b('hazy').mean.toFixed(1)} -> ${stats(p, PATCH.hazy).mean.toFixed(1)}`);
+  p = render({ dehaze: -1 }); check('Dehaze -100 adds haze', stats(p, PATCH.dark).mean > b('dark').mean + 3);
+
+  // profiles
+  const chroma = px => { let s = 0; for (let i = 0; i < px.length; i += 4) s += Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]); return s / (px.length / 4); };
+  const tinted = imageFromLinear('tinted', W, H, frame([1.3, 1, 0.7]), {});
+  A.imgs.push(tinted); selectImage(A.imgs.length - 1); await sleep(100);
+  const rimg = (over) => { const s0 = tinted.s; tinted.s = Object.assign(defaults(), over); uploadLUT(); const R = develop(tinted, W, H, [1, 1], [.5, .5], true); const px = new Uint8Array(W * H * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, R.out.fb); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); tinted.s = s0; uploadLUT(); freeExport(); return px; };
+  const std = rimg({});
+  check('Monochrome profile has no colour', chroma(rimg({ profile: { id: 'sl-mono', amount: 100 } })) < 0.5);
+  check('Vivid profile adds colour', chroma(rimg({ profile: { id: 'sl-vivid', amount: 100 } })) > chroma(std) * 1.05);
+  const zero = rimg({ profile: { id: 'sl-vivid', amount: 0 } });
+  let diff = 0; for (let i = 0; i < zero.length; i++) diff = Math.max(diff, Math.abs(zero[i] - std[i]));
+  check('Profile Amount 0 is the same as no profile', diff <= 1, 'max difference ' + diff);
+  check('Profile Amount 200 goes further than 100', chroma(rimg({ profile: { id: 'sl-vivid', amount: 200 } })) > chroma(rimg({ profile: { id: 'sl-vivid', amount: 100 } })));
+
+  // white balance: the eyedropper makes the grey card grey
+  const r = wbPickAt(128 / W, 160 / H);
+  const after = rimg({ temp: r ? r.temp : 0, tint: r ? r.tint : 0 });
+  const i = (160 * W + 128) * 4, spread = Math.max(after[i], after[i + 1], after[i + 2]) - Math.min(after[i], after[i + 1], after[i + 2]);
+  check('Eyedropper on a grey card under a warm cast makes it neutral', r && spread <= 3, `rgb ${after[i]},${after[i + 1]},${after[i + 2]}`);
+  const au = wbAuto();
+  check('Auto white balance cools a warm cast', au && au.temp < -10, au ? `temp ${au.temp}, tint ${au.tint}` : 'no result');
+
+  // one undo step per slider drag
+  const basic = [...document.querySelectorAll('#insp > .sect > h3')].find(h => h.textContent.startsWith('Basic')).parentElement;
+  const row = l => [...basic.querySelectorAll('.row label')].find(x => x.textContent === l).parentElement;
+  renderNow(true);
+  await sleep(150);                                  // let any queued commit (from Auto above) land first
+  const h0 = IM().hist.length;
+  const rng = row('Clarity').nextElementSibling.querySelector('input');
+  for (let k = 1; k <= 8; k++) { rng.value = String(k / 16); rng.dispatchEvent(new Event('input')); await sleep(25); }
+  rng.dispatchEvent(new Event('change')); await sleep(150);
+  check('A slider drag is one undo step', IM().hist.length - h0 === 1, `${IM().hist.length - h0} steps`);
+  check('Tone sliders show -100..+100', row('Clarity').querySelector('.val').value === '+50', row('Clarity').querySelector('.val').value);
+
+  // schema
+  check('Old settings are migrated on the way in', SCHEMA.migrateSettings({ exposure: 1 }).v === 2);
+  check('No WebGL errors', gl.getError() === 0);
+  return { results, errors };
+})()

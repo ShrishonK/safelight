@@ -1321,6 +1321,16 @@
       color: var(--clip)
     }
 
+    /* white balance eyedropper */
+    #stage.picking, #stage.picking canvas {
+      cursor: crosshair
+    }
+
+    .profrow select {
+      flex: 1;
+      min-width: 0
+    }
+
     /* presets */
     .plist {
       max-height: 320px;
@@ -1640,7 +1650,10 @@
       <div id="busyMsg">Working…</div>
     </div>
   </div>
+  <script src="schema.js"></script>
   <script src="app.js"></script>
+  <script src="tone.js"></script>
+  <script src="wb.js"></script>
   <script src="presetimport.js"></script>
   <script src="native.js"></script>
   <script src="loader.js"></script>
@@ -1653,6 +1666,8 @@
   <script src="denoisecore.js"></script>
   <script src="gpuhost.js"></script>
   <script src="batchdenoise.js"></script>
+  <script src="profiles.js"></script>
+  <script src="profileui.js"></script>
 </body>
 
 </html>

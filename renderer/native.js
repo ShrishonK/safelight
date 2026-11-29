@@ -347,7 +347,7 @@ async function loadSidecar() {
   try {
     const j = JSON.parse(new TextDecoder().decode(new Uint8Array(f.bytes)));
     const im = IM(); if (!im) return;
-    im.s = Object.assign(defaults(), j.settings || j);
+    im.s = Object.assign(defaults(), SCHEMA.migrateSettings(j.settings || j));
     A.selMask = im.s.masks.length ? 0 : -1;
     syncAll(); rebuildMasks(); requestRender(true);
     toast('Settings applied');
@@ -451,7 +451,7 @@ function presetResult(im, p) {
   const keep = {};
   GEOM_KEYS.forEach(k => keep[k] = JSON.parse(JSON.stringify(cur[k] === undefined ? defaults()[k] : cur[k])));
   const brushes = (cur.masks || []).filter(m => m.type === 'brush');   // your painting survives
-  const incoming = JSON.parse(JSON.stringify(p.settings || {}));
+  const incoming = SCHEMA.migratePartial(p.settings || {});
   for (const k of Object.keys(incoming)) if (incoming[k] === null || incoming[k] === undefined) delete incoming[k];
   GEOM_KEYS.forEach(k => delete incoming[k]);
   delete incoming._partial;

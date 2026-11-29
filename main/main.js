@@ -9,7 +9,8 @@ const IS_MAC = process.platform === 'darwin';
 const STORE = path.join(app.getPath('userData'), 'safelight.json');
 const EDIT_DIR = path.join(app.getPath('userData'), 'edits');     // one small file per edited photo
 const THUMB_DIR = path.join(app.getPath('userData'), 'thumbs');   // strip thumbnails, so folders reopen instantly
-const DECODE_DIR = path.join(app.getPath('userData'), 'decoded');  // raws already demosaiced, so they open in a moment
+const DECODE_DIR = path.join(app.getPath('userData'), 'decoded');
+const PROFILE_DIR = path.join(app.getPath('userData'), 'profiles'); // imported .cube and camera-matching profiles  // raws already demosaiced, so they open in a moment
 
 const RAW = ['cr2', 'cr3', 'nef', 'arw', 'raf', 'rw2', 'orf', 'dng', 'pef', 'srw', 'raw', '3fr', 'iiq', 'erf', 'mrw'];
 const STILL = ['jpg', 'jpeg', 'png', 'webp', 'fedr'];
@@ -189,6 +190,56 @@ async function describeAll(paths) {
   return out.filter(Boolean);
 }
 ipcMain.handle('file:read', async (_e, paths) => (await Promise.all(paths.map(readOne))).filter(Boolean));
+
+/* ---------- profiles (renderer/profiles.js) ----------
+   Imported .cube files and camera-matching profiles are kept as .cube files
+   here, so every photo can use them and they outlive a reinstall. */
+const profileId = f => 'cube:' + f;
+ipcMain.handle('profiles:list', async () => {
+  try {
+    await fs.promises.mkdir(PROFILE_DIR, { recursive: true });
+    const names = (await fs.promises.readdir(PROFILE_DIR)).filter(f => /\.cube$/i.test(f)).sort();
+    const out = [];
+    for (const f of names) {
+      try {
+        const text = await fs.promises.readFile(path.join(PROFILE_DIR, f), 'utf8');
+        if (text.length > 8 * 1024 * 1024) continue;
+        out.push({ id: profileId(f), file: f, text });
+      } catch (e) { /* unreadable: skip */ }
+    }
+    return out;
+  } catch (e) { return []; }
+});
+ipcMain.handle('profiles:save', async (_e, { name, text }) => {
+  await fs.promises.mkdir(PROFILE_DIR, { recursive: true });
+  const stem = String(name || 'Profile').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Profile';
+  const f = stem + '.cube';
+  // the same name replaces (re-matching a camera updates its profile); the id stays
+  await fs.promises.writeFile(path.join(PROFILE_DIR, f), text, 'utf8');
+  return profileId(f);
+});
+ipcMain.handle('profiles:delete', async (_e, id) => {
+  const f = String(id || '').replace(/^cube:/, '');
+  if (!f || f.includes('/') || f.includes('\\') || f.includes('..')) return false;
+  try { await fs.promises.unlink(path.join(PROFILE_DIR, f)); return true; } catch { return false; }
+});
+ipcMain.handle('profiles:pick', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Import profiles (.cube)',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: '3D LUT (.cube)', extensions: ['cube'] }, { name: 'All files', extensions: ['*'] }]
+  });
+  if (r.canceled) return [];
+  const out = [];
+  for (const p of r.filePaths) {
+    try {
+      const st = await fs.promises.stat(p);
+      if (st.size > 8 * 1024 * 1024) { out.push({ name: path.basename(p), error: 'over 8 MB — too big for a 3D LUT' }); continue; }
+      out.push({ name: path.basename(p), text: await fs.promises.readFile(p, 'utf8') });
+    } catch (e) { out.push({ name: path.basename(p), error: e.message }); }
+  }
+  return out;
+});
 
 /* ---------- presets from other editors and from the web ----------
    Presets found online come as Lightroom .xmp / .lrtemplate files, Lightroom
