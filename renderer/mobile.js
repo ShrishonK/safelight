@@ -91,7 +91,7 @@ function mobModKeys(e) {
   return { button: e.button || 0, pointerId: e.pointerId, pointerType: e.pointerType, clientX: e.clientX, clientY: e.clientY,
     shiftKey: MOB.mod === 'add', altKey: MOB.mod === 'sub', ctrlKey: false, metaKey: false, preventDefault() { }, stopPropagation() { } };
 }
-function mobModChips(host, c) {
+function mobModChips(host, c, before) {
   const kinds = { 'ai.object': ['Select', 'Add', 'Subtract'], color: ['Pick', 'Add', 'Remove'], brush: ['Paint', null, 'Erase'], bitmap: ['Paint', null, 'Erase'] };
   const k = kinds[c.tool]; if (!k) return;
   const g = document.createElement('div'); g.className = 'grp mobmods';
@@ -101,7 +101,7 @@ function mobModChips(host, c) {
     b.onclick = () => { MOB.mod = m; [...g.children].forEach(x => x.classList.toggle('on', x === b)); };
     g.append(b);
   });
-  host.prepend(g);
+  host.insertBefore(g, before);
 }
 
 /* ---------- the phone's toolbar and "more" sheet ---------- */
@@ -188,14 +188,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const pd = maskPointerDown;
     maskPointerDown = (e, V, f) => pd(mobModKeys(e), V, f);
   }
-  if (typeof buildCompControlsMore === 'function') {
-    const cc = buildCompControlsMore;
-    buildCompControlsMore = (host, m, c) => { cc(host, m, c); mobModChips(host, c); };
+  if (typeof buildCompControls === 'function') {
+    // the buttons go just above the selected tool's own controls
+    const bc = buildCompControls;
+    buildCompControls = (host, m, c) => { const n = host.children.length; bc(host, m, c); mobModChips(host, c, host.children[n] || null); };
   }
-  setTimeout(() => { mobToolbar(); mobSectionBar(); }, 0);
-  const drop = document.querySelector('#drop > div');
-  if (drop) drop.innerHTML = '<b>Add photos to start</b>Tap <b>+</b> to bring photos in from your library.<br>They stay in Safelight, edits and all, until you remove them.<br><br>Pinch to zoom · two fingers to pan · double-tap for 1:1';
-  // a phone's memory: views and drags render smaller, full size only on demand
+  setTimeout(mobToolbar, 0);
+  setTimeout(() => {
+    mobSectionBar();
+    const drop = document.querySelector('#drop > div');
+    if (drop) drop.innerHTML = '<b>Add photos to start</b>Tap <b>+</b> to bring photos in from your library.<br>They stay in Safelight, edits and all, until you remove them.<br><br>Pinch to zoom · two fingers to pan · double-tap for 1:1';
+  }, 1500);
   // iOS suspends a backgrounded app without warning: save pending edits as it goes
   const save = () => { try { if (typeof flushEdits === 'function') flushEdits(); } catch (e) { console.error(e); } };
   addEventListener('pagehide', save);
