@@ -70,12 +70,12 @@ function segInput(rgba, W, H, N_) {
   return data;
 }
 
-async function selectSubject() {
+/* op: absent = a new mask; 'add' / 'sub' / 'inter' = a component of the selected mask */
+async function selectSubject(op) {
   const im = IM();
   if (!im) { toast('Open a photo first'); return; }
   const s = im.s;
-  if (s.masks.length >= MAXM) { toast('Six masks max — delete one first'); return; }
-  if (s.masks.filter(m => m.type === 'brush').length >= MAXBRUSH) { toast('Four brush masks max'); return; }
+  if (!op && s.masks.length >= MAXM) { toast(MAXM + ' masks max — delete one first'); return; }
 
   try {
     await busy('Looking for the subject');
@@ -111,10 +111,10 @@ async function selectSubject() {
     const cover = strong / (N_ * N_);
     if (cover < 0.004) throw new Error('nothing stood out as a subject in this frame');
 
-    // paint it into a brush mask so it stays editable
-    const idx = s.masks.filter(m => m.type === 'brush').length;
-    const b = ensureBrush(idx);
-    im.brushDirty = true;
+    // into a bitmap component, in the frame it was found in, so it can be painted on
+    const key = bitmapKey();
+    const G2 = geom(s, im.w, im.h), sc = 1024 / Math.max(G2.outW, G2.outH);
+    const b = ensureBitmap(im, key, 'frame', Math.max(8, Math.round(G2.outW * sc)), Math.max(8, Math.round(G2.outH * sc)));
     const small = document.createElement('canvas');
     small.width = N_; small.height = N_;
     const sg = small.getContext('2d');
@@ -126,18 +126,20 @@ async function selectSubject() {
       sid.data[i * 4 + 3] = Math.round(v * 255);
     }
     sg.putImageData(sid, 0, 0);
-    const ctx = b.ctx;
-    ctx.clearRect(0, 0, b.canvas.width, b.canvas.height);
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(small, 0, 0, b.canvas.width, b.canvas.height);
-    uploadBrush(idx);
+    b.ctx.clearRect(0, 0, b.canvas.width, b.canvas.height);
+    b.ctx.imageSmoothingQuality = 'high';
+    b.ctx.drawImage(small, 0, 0, b.canvas.width, b.canvas.height);
+    touchBitmap(im, key);
 
-    const m = newMask('brush');
-    m.brush = idx;
-    m.name = 'Subject';
-    m.geo.size = 14; m.geo.soft = 70; m.geo.flow = 70;
-    s.masks.push(m);
-    A.selMask = s.masks.length - 1;
+    const c = MASKMODEL.newComp('bitmap', op || 'add', { key, size: 14, soft: 70, flow: 70 });
+    c.space = 'frame';
+    if (op && selMask()) {
+      selMask().comps.push(c);
+      A.selComp = selMask().comps.length - 1;
+    } else {
+      s.masks.push(MASKMODEL.newMask('Subject', [c], defMaskAdj(), s.masks.length));
+      A.selMask = s.masks.length - 1; A.selComp = 0;
+    }
     A.showMask = true;
     rebuildMasks();
     requestRender(true);

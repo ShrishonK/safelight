@@ -11,6 +11,7 @@
    Versions
      1  (no "v" field) everything up to Safelight 1.10
      2  Phase 1: profile { id, amount }, wbMode, v
+     3  Phase 2: masks are component lists (maskmodel.js)
 
    Global sliders keep their stored scale (-1..1 for tone and
    presence, EV for exposure); only their on-screen display is
@@ -25,7 +26,7 @@
 'use strict';
 
 (function (root) {
-  const SCHEMA_VERSION = 2;
+  const SCHEMA_VERSION = 3;
   const PROFILE_DEFAULT = { id: 'sl-standard', amount: 100 };
   const WB_MODES = ['asShot', 'auto', 'custom'];
 
@@ -48,6 +49,11 @@
         s.wbMode = (Math.abs(s.temp || 0) > 1e-6 || Math.abs(s.tint || 0) > 1e-6) ? 'custom' : 'asShot';
       }
     }
+    if (from < 3 && Array.isArray(s.masks)) {
+      // v2 -> v3: one primitive per mask becomes a list of components
+      const MM = root.MASKMODEL || (typeof require === 'function' ? require('./maskmodel.js') : null);
+      if (MM) s.masks = MM.migrateMasks(s.masks);
+    }
     // tidy whatever is there, whichever version it came from
     if (s.profile) {
       if (typeof s.profile.id !== 'string' || !s.profile.id) s.profile.id = PROFILE_DEFAULT.id;
@@ -64,6 +70,10 @@
     if (!input || typeof input !== 'object') return input;
     const s = clone(input);
     const from = typeof s.v === 'number' ? s.v : 1;
+    if (from < 3 && Array.isArray(s.masks)) {
+      const MM = root.MASKMODEL || (typeof require === 'function' ? require('./maskmodel.js') : null);
+      if (MM) s.masks = MM.migrateMasks(s.masks);
+    }
     if (from < 2 && s.profile && typeof s.profile === 'object') {
       const a = Number(s.profile.amount);
       s.profile = { id: String(s.profile.id || PROFILE_DEFAULT.id), amount: isFinite(a) ? Math.max(0, Math.min(200, a)) : 100 };

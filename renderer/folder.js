@@ -497,8 +497,8 @@ function scheduleThumbRefresh(im) {
   _thumbTimers.set(im.path, setTimeout(async () => {
     _thumbTimers.delete(im.path);
     if (!im.tex || RANK[im.stage] < RANK.half) return;       // the camera JPEG isn't the develop
-    const edited = isEdited(im.s) || (im.brushData && im.brushData.some(Boolean)) || im.brushDirty;
-    const key = edited ? JSON.stringify(im.s) + '|' + im.stage + (im.brushDirty ? Math.random() : '') : '';
+    const edited = isEdited(im.s) || (im.bitmapData && Object.keys(im.bitmapData).length > 0) || im.bitmapDirty;
+    const key = edited ? JSON.stringify(im.s) + '|' + im.stage + (im.bitmapDirty ? Math.random() : '') : '';
     if (key === im._thumbKey) return;
     im._thumbKey = key;
     try {

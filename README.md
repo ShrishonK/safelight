@@ -142,6 +142,14 @@ and leave fine detail alone, so a −100 Highlights keeps the clouds. Texture wo
 detail, Clarity on larger shapes, Dehaze uses a dark-channel haze model, and Vibrance protects
 skin. Tone and presence sliders read −100 to +100; hover a slider and scroll to adjust it.
 
+**Masks** — up to 16 per photo. Each mask is a list of components — brush, linear or radial
+gradient, colour or luminance range, the AI subject, or another mask — combined by adding,
+subtracting or intersecting, so a sky gradient can have the subject cut out of it. Masks can be
+renamed, hidden, duplicated, reordered and shown as a coloured overlay (**O**); **Amount**,
+**Feather** and **Edge** shape the whole mask. Masks live in the photo's own coordinates, so they
+stay put when you re-crop; each is rendered once into its own layer, so moving its sliders costs
+no more than a global slider.
+
 **Neural denoise on one photo** — **Neural denoise…** in Detail denoises the photo on screen the same
 way Denoise all does, in the background: the denoised file (`.fedr`) takes the photo's place in its
 folder with your edits still live on top, and the original (raw or JPEG) moves into **Originals**,
@@ -219,6 +227,9 @@ renderer/tone.js          regional tone, clarity and dehaze (guided filter, dark
 renderer/profiles.js      profile looks, .cube reading/writing, camera-matching fit
 renderer/profileui.js     profiles in the panel and on the GPU
 renderer/wb.js            white balance: As Shot, Auto, eyedropper
+renderer/maskmodel.js     masks as data: components, migration from 1.x masks, render order
+renderer/maskgpu.js       masks into texture layers (one pass per component)
+renderer/maskui.js        the Masks panel and on-photo handles
 tests/                    npm test (unit) and npm run test:render (headless render checks)
 renderer/denoisecore.js   the tiled network pass, shared by the page (GPU) and the denoise worker
 renderer/gpuhost.js       the batch's GPU runtime in a frame of its own, rebuilt if the GPU is lost
