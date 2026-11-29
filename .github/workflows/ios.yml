@@ -1,0 +1,109 @@
+# Builds the iPhone app on GitHub's Macs (no Mac needed at home).
+#  1. a Simulator build with the self-test: the app runs the render, AI, bridge and
+#     export checks inside the real iPhone web engine; this job fails if any fail,
+#     and keeps a screenshot of the running app
+#  2. an unsigned Safelight.ipa for installing on an iPhone (see mobile/README.md)
+name: iOS
+on:
+  push:
+    branches: [main, 'feature/ios**']
+    paths: ['renderer/**', 'mobile/**', 'tests/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Xcode
+        run: xcodebuild -version
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+
+      - name: iOS project
+        run: |
+          npm run www:selftest
+          npx cap add ios
+          npx capacitor-assets generate --ios --iconBackgroundColor '#0d1116' --splashBackgroundColor '#0d1116' || echo "icon generation skipped"
+          P=ios/App/App/Info.plist
+          pb() { /usr/libexec/PlistBuddy -c "Delete :$1" "$P" >/dev/null 2>&1 || true; /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$P"; }
+          pb NSPhotoLibraryUsageDescription string "'Safelight opens the photos you choose to edit.'"
+          pb NSPhotoLibraryAddUsageDescription string "'Safelight saves your exported photos to your library.'"
+          pb NSCameraUsageDescription string "'Take a photo to edit in Safelight.'"
+          pb UIFileSharingEnabled bool true
+          pb ITSAppUsesNonExemptEncryption bool false
+          pb UIStatusBarStyle string UIStatusBarStyleLightContent
+          pb CFBundleShortVersionString string 1.12.0
+          npx cap sync ios
+
+      - name: Build for the Simulator
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build -quiet
+
+      - name: Run the self-test in the Simulator
+        run: |
+          DEV=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          ios=[(k,v) for k,v in d.items() if 'iOS' in k]
+          ios.sort(key=lambda kv: [int(x) for x in kv[0].split('iOS-')[-1].split('-')])
+          for k,v in reversed(ios):
+              for x in v:
+                  if 'iPhone' in x['name'] and 'Pro' in x['name'] and 'Max' not in x['name']:
+                      print(x['udid']); raise SystemExit
+          ")
+          echo "device: $DEV"; xcrun simctl list devices | grep "$DEV"
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" build/sim/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$DEV" dev.safelight.app
+          DOCS="$(xcrun simctl get_app_container "$DEV" dev.safelight.app data)/Documents"
+          mkdir -p ../out
+          for i in $(seq 1 180); do
+            sleep 10
+            if [ -f "$DOCS/selftest.json" ]; then
+              STAGE=$(python3 -c "import json;r=json.load(open('$DOCS/selftest.json'));print(r['stage'], r.get('done'))")
+              echo "[$((i*10))s] $STAGE"
+              case "$STAGE" in *True) break;; esac
+            else echo "[$((i*10))s] waiting for the app"; fi
+            if [ $i -eq 30 ]; then xcrun simctl io "$DEV" screenshot ../out/early.png || true; fi
+          done
+          xcrun simctl io "$DEV" screenshot ../out/screen.png || true
+          cp "$DOCS/selftest.json" ../out/ 2>/dev/null || echo '{"done":false,"stage":"no report"}' > ../out/selftest.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open('../out/selftest.json'))
+          print('environment:', json.dumps(r.get('env'), indent=1))
+          for k, v in (r.get('stages') or {}).items(): print('stage', k, v)
+          for c in r.get('results', []): print(('ok  ' if c['ok'] else 'FAIL'), c['stage'], '|', c['name'], ('— ' + c['detail']) if c.get('detail') else '')
+          for e in r.get('errors', [])[:20]: print('error:', e)
+          print(f"\n{r.get('passed')} passed, {r.get('failed')} failed, finished={r.get('done')}, {r.get('ms')} ms")
+          raise SystemExit(0 if r.get('done') and not r.get('failed') else 1)
+          PY
+
+      - name: Build the iPhone app (unsigned)
+        if: always()
+        run: |
+          npm run www
+          npx cap sync ios
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/App.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive -quiet
+          mkdir -p Payload ../out
+          cp -R build/App.xcarchive/Products/Applications/App.app Payload/
+          zip -qry ../out/Safelight-unsigned.ipa Payload
+          ls -lh ../out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safelight-ios
+          path: out/

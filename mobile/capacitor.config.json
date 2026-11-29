@@ -1,0 +1,13 @@
+{
+  "appId": "dev.safelight.app",
+  "appName": "Safelight",
+  "webDir": "www",
+  "backgroundColor": "#0d1116",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0d1116",
+    "scrollEnabled": false,
+    "allowsLinkPreview": false,
+    "preferredContentMode": "mobile"
+  }
+}
