@@ -45,7 +45,7 @@ jobs:
 
       - name: Build for the Simulator
         run: |
-          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build -quiet
 
@@ -94,7 +94,7 @@ jobs:
         run: |
           npm run www
           npx cap sync ios
-          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/App.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive -quiet
           mkdir -p Payload ../out

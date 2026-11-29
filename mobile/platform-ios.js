@@ -276,6 +276,7 @@
 
     // iPhone only: what the phone's own toolbar uses
     menu: cmd => menuCbs.forEach(cb => cb(cmd)),
+    importFiles: files => importFiles(files, progress),
     removeFromLibrary: async p => {
       const k = keyOf(p);
       await Promise.all([FS.del('photos/' + k), FS.del('thumbs/' + k + '.jpg'), FS.del(editKey(p))]);
