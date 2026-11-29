@@ -59,6 +59,61 @@
     return { id: id(), tool, op: op || 'add', invert: false, space: 'src', p: Object.assign(t.p(), p || {}) };
   }
 
+  /* ---------- a mask's adjustments (Phase 5) ----------
+     Tone and presence keep the global sliders' stored scale (-1..1, shown as
+     -100..+100), exposure is in EV, temperature/tint -100..100, hue in degrees.
+     Colour grading uses the global grading's keys. nr / sharp are the 1.11
+     multipliers (×), kept so old edits render as they did; new masks use the
+     additive Noise / Sharpness. legacyTone marks masks made before 1.12: their
+     first eight sliders keep the old per-mask arithmetic. */
+  const ADJ_DEFAULTS = {
+    temp: 0, tint: 0, exposure: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0,
+    texture: 0, clarity: 0, dehaze: 0, hue: 0, saturation: 0, sharpness: 0, noise: 0, moire: 0, defringe: 0,
+    colorH: 0, colorS: 0,
+    shHue: 220, shSat: 0, shLum: 0, miHue: 0, miSat: 0, miLum: 0, hiHue: 40, hiSat: 0, hiLum: 0, cgBal: 0,
+    nr: 1, sharp: 1, legacyTone: false
+  };
+  /* the sliders, in their default order: [key, label, min, max, step, default, format] */
+  const ADJ_SPEC = [
+    ['temp', 'Temperature', -100, 100, 1, 0, 'int'],
+    ['tint', 'Tint', -100, 100, 1, 0, 'int'],
+    ['exposure', 'Exposure', -4, 4, .01, 0, 'f2'],
+    ['contrast', 'Contrast', -1, 1, .01, 0, 'pct'],
+    ['highlights', 'Highlights', -1, 1, .01, 0, 'pct'],
+    ['shadows', 'Shadows', -1, 1, .01, 0, 'pct'],
+    ['whites', 'Whites', -1, 1, .01, 0, 'pct'],
+    ['blacks', 'Blacks', -1, 1, .01, 0, 'pct'],
+    ['texture', 'Texture', -1, 1, .01, 0, 'pct'],
+    ['clarity', 'Clarity', -1, 1, .01, 0, 'pct'],
+    ['dehaze', 'Dehaze', -1, 1, .01, 0, 'pct'],
+    ['hue', 'Hue', -180, 180, 1, 0, 'int'],
+    ['saturation', 'Saturation', -1, 1, .01, 0, 'pct'],
+    ['colorH', 'Color', 0, 360, 1, 0, 'int'],
+    ['colorS', 'Color strength', 0, 100, 1, 0, 'int'],
+    ['sharpness', 'Sharpness', -1, 1, .01, 0, 'pct'],
+    ['noise', 'Noise', -1, 1, .01, 0, 'pct'],
+    ['moire', 'Moiré', 0, 1, .01, 0, 'pct'],
+    ['defringe', 'Defringe', 0, 1, .01, 0, 'pct']
+  ];
+  const GRADE_SPEC = [
+    ['shHue', 'Shadows hue', 0, 360, 1, 220, 'int'], ['shSat', 'Shadows saturation', 0, 100, 1, 0, 'int'], ['shLum', 'Shadows luminance', -100, 100, 1, 0, 'int'],
+    ['miHue', 'Midtones hue', 0, 360, 1, 0, 'int'], ['miSat', 'Midtones saturation', 0, 100, 1, 0, 'int'], ['miLum', 'Midtones luminance', -100, 100, 1, 0, 'int'],
+    ['hiHue', 'Highlights hue', 0, 360, 1, 40, 'int'], ['hiSat', 'Highlights saturation', 0, 100, 1, 0, 'int'], ['hiLum', 'Highlights luminance', -100, 100, 1, 0, 'int'],
+    ['cgBal', 'Balance', -100, 100, 1, 0, 'int']
+  ];
+  /* an adjustment object in the current shape; masks from before 1.12 are told apart
+     by the keys they lack (presets and the clipboard carry no version) */
+  function upgradeAdj(adj) {
+    const a = Object.assign({}, adj || {});
+    const old = !('whites' in a) && !('clarity' in a);
+    const out = Object.assign({}, ADJ_DEFAULTS, a);
+    if (old) {
+      const toneUsed = ['temp', 'tint', 'exposure', 'contrast', 'highlights', 'shadows', 'saturation', 'texture'].some(k => Math.abs(+a[k] || 0) > 1e-9);
+      out.legacyTone = toneUsed;
+    }
+    return out;
+  }
+
   function newMask(name, comps, adj, index) {
     return {
       id: id(), name: name || 'Mask', visible: true, amount: 100, feather: 0, edge: 0, invert: false, helper: false,
@@ -153,7 +208,7 @@
     return c;
   }
 
-  const api = { MASK_MAX, TOOLS, OVERLAY_COLORS, newComp, newMask, isOldMask, migrateMask, migrateMasks, maskOrder, bitmapKeys, shapeKey, duplicateMask };
+  const api = { MASK_MAX, TOOLS, OVERLAY_COLORS, ADJ_DEFAULTS, ADJ_SPEC, GRADE_SPEC, upgradeAdj, newComp, newMask, isOldMask, migrateMask, migrateMasks, maskOrder, bitmapKeys, shapeKey, duplicateMask };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.MASKMODEL = api;
 })(typeof window !== 'undefined' ? window : globalThis);

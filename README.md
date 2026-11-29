@@ -158,6 +158,15 @@ drag a box to sample an area; **Refine** tightens it. **Luminance Range** and **
 range bar with falloff handles — click the photo to centre the range on that tone or distance —
 and **Show luminance/depth map** to see what they're reading.
 
+**Local adjustments** — each mask has the full set: Temperature, Tint, Exposure, Contrast, Highlights,
+Shadows, Whites, Blacks, Texture, Clarity, Dehaze, Hue, Saturation, Color (a tint that keeps the
+brightness), Sharpness, Noise, Moiré and Defringe, plus its own colour grading (shadows, midtones,
+highlights, balance). They work as per-pixel parameters: each mask's sliders are weighted by its
+coverage and **Amount** (0–200%, scaling every slider at once) and summed, so overlapping masks add
+up, and a local Highlights or Clarity is the same edge-aware operation as the global one. Star (☆)
+the sliders you use to see only them under **★ Favorites**; **Reorder** lets you drag them into your
+own order. Masks made before 1.12 keep their old arithmetic until you press **Use the new tone**.
+
 **AI masks** — **Subject**, **Sky**, **Background**, **Objects** (click, or drag a box; Shift-click to add,
 Alt-click to take away), **People** (each person, and their face skin, body skin, eyebrows, eye sclera,
 iris and pupil, lips, teeth, hair and clothes), **Landscape** (sky, water, vegetation, mountains,

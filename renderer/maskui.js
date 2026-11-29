@@ -289,7 +289,7 @@ function rebuildMasks() {
   nameIn.oninput = () => { m.name = nameIn.value; };
   nameIn.onchange = () => { rebuildMasks(); requestRender(true); };
   nameRow.append(nameIn); host.append(nameRow);
-  sl(host, 'amount', 'Amount', 0, 100, 1, 100, 'int', () => m, 'mask');
+  sl(host, 'amount', 'Amount', 0, 200, 1, 100, 'int', () => m, 'mask');
   sl(host, 'feather', 'Feather', 0, 100, 1, 0, 'int', () => m, 'mask');
   sl(host, 'edge', 'Edge', -100, 100, 1, 0, 'int', () => m, 'mask');
   const opts = document.createElement('div'); opts.className = 'grp'; host.append(opts);
@@ -365,20 +365,90 @@ function buildCompControls(host, m, c) {
 }
 
 /* the local sliders (Phase 5 widens this list) */
+/* ---------- a mask's adjustments ----------
+   The full list (maskmodel.js ADJ_SPEC). Star a slider to keep it in Favorites;
+   in Reorder, drag sliders into the order you work in. Both are remembered for
+   every mask and every photo. */
+const ADJUI = {
+  view: 'all', reorder: false, cg: 'sh',
+  load(k, d) { try { const v = JSON.parse(localStorage.getItem('safelight.maskAdj.' + k)); return v == null ? d : v; } catch { return d; } },
+  save(k, v) { try { localStorage.setItem('safelight.maskAdj.' + k, JSON.stringify(v)); } catch { } }
+};
+function adjOrder() {
+  const keys = MASKMODEL.ADJ_SPEC.map(r => r[0]);
+  const saved = ADJUI.load('order', []).filter(k => keys.includes(k));
+  return saved.concat(keys.filter(k => !saved.includes(k)));
+}
 function buildMaskAdjust(host, m) {
-  m.adj = Object.assign(defMaskAdj(), m.adj);
+  m.adj = MASKMODEL.upgradeAdj(m.adj);
   const A_ = () => m.adj;
-  sl(host, 'exposure', 'Exposure', -4, 4, .01, 0, 'f2', A_, 'mask');
-  sl(host, 'contrast', 'Contrast', -1, 1, .01, 0, 'f2', A_, 'mask');
-  sl(host, 'highlights', 'Highlights', -1, 1, .01, 0, 'f2', A_, 'mask');
-  sl(host, 'shadows', 'Shadows', -1, 1, .01, 0, 'f2', A_, 'mask');
-  sl(host, 'saturation', 'Saturation', -1, 1, .01, 0, 'f2', A_, 'mask');
-  sl(host, 'temp', 'Temperature', -100, 100, 1, 0, 'int', A_, 'mask');
-  sl(host, 'tint', 'Tint', -100, 100, 1, 0, 'int', A_, 'mask');
-  sl(host, 'texture', 'Texture', -1, 1, .01, 0, 'f2', A_, 'mask');
-  host.insertAdjacentHTML('beforeend', '<div class="divline"></div>');
-  sl(host, 'nr', 'Denoise ×', 0, 2, .05, 1, 'f2', A_, 'mask');
-  sl(host, 'sharp', 'Sharpen ×', 0, 2, .05, 1, 'f2', A_, 'mask');
+  const favs = new Set(ADJUI.load('fav', []));
+  const bar = document.createElement('div'); bar.className = 'grp adjbar'; host.append(bar);
+  const chip = (t, on, fn, title) => { const c = document.createElement('div'); c.className = 'chip' + (on ? ' on' : ''); c.textContent = t; if (title) c.title = title; c.onclick = fn; bar.append(c); return c; };
+  chip('All', ADJUI.view === 'all', () => { ADJUI.view = 'all'; rebuildMasks(); });
+  chip('★ Favorites', ADJUI.view === 'fav', () => { ADJUI.view = 'fav'; rebuildMasks(); }, 'Only the sliders you starred');
+  chip('Reorder', ADJUI.reorder, () => { ADJUI.reorder = !ADJUI.reorder; rebuildMasks(); }, 'Drag sliders into the order you use them');
+  if (m.adj.legacyTone) {
+    host.insertAdjacentHTML('beforeend', '<div class="hint">Made before Safelight 1.12: its tone sliders use the older, flatter arithmetic so the photo looks as it did.</div>');
+    const g = document.createElement('div'); g.className = 'grp'; host.append(g);
+    const up = document.createElement('div'); up.className = 'chip'; up.textContent = 'Use the new tone';
+    up.title = 'Regional Highlights/Shadows like the global sliders (the photo may change a little)';
+    up.onclick = () => { m.adj.legacyTone = false; rebuildMasks(); requestRender(true); };
+    g.append(up);
+  }
+  const list = document.createElement('div'); list.className = 'adjlist'; host.append(list);
+  const spec = Object.fromEntries(MASKMODEL.ADJ_SPEC.map(r => [r[0], r]));
+  let shown = 0;
+  for (const k of adjOrder()) {
+    if (ADJUI.view === 'fav' && !favs.has(k)) continue;
+    const [, label, min, max, step, def, fmt] = spec[k];
+    const wrap = document.createElement('div'); wrap.className = 'adjrow'; wrap.dataset.k = k;
+    sl(wrap, k, label, min, max, step, def, fmt, A_, 'mask');
+    const st = document.createElement('span'); st.className = 'star' + (favs.has(k) ? ' on' : '');
+    st.textContent = favs.has(k) ? '★' : '☆'; st.title = favs.has(k) ? 'Remove from Favorites' : 'Add to Favorites';
+    st.onclick = e => { e.stopPropagation(); if (favs.has(k)) favs.delete(k); else favs.add(k); ADJUI.save('fav', [...favs]); rebuildMasks(); };
+    wrap.firstChild.insertBefore(st, wrap.firstChild.firstChild);
+    if (ADJUI.reorder) {
+      wrap.draggable = true; wrap.classList.add('drag');
+      wrap.addEventListener('dragstart', e => { e.dataTransfer.setData('text/adj', k); wrap.classList.add('lift'); });
+      wrap.addEventListener('dragend', () => wrap.classList.remove('lift'));
+      wrap.addEventListener('dragover', e => { e.preventDefault(); wrap.classList.add('over'); });
+      wrap.addEventListener('dragleave', () => wrap.classList.remove('over'));
+      wrap.addEventListener('drop', e => {
+        e.preventDefault(); wrap.classList.remove('over');
+        const from = e.dataTransfer.getData('text/adj'); if (!from || from === k) return;
+        const o = adjOrder().filter(x => x !== from); o.splice(o.indexOf(k), 0, from);
+        ADJUI.save('order', o); rebuildMasks();
+      });
+    }
+    list.append(wrap); shown++;
+  }
+  if (!shown) host.insertAdjacentHTML('beforeend', '<div class="hint">No favourites yet — show All and click ☆ next to the sliders you use most.</div>');
+  if (ADJUI.view === 'all') {
+    // colour grading, one range at a time
+    host.insertAdjacentHTML('beforeend', '<div class="hint mhead">Color grading</div>');
+    const tabs = document.createElement('div'); tabs.className = 'grp'; host.append(tabs);
+    const cgHost = document.createElement('div'); host.append(cgHost);
+    const G = MASKMODEL.GRADE_SPEC;
+    const showRange = () => {
+      cgHost.innerHTML = '';
+      for (const r of G.filter(r => r[0].startsWith(ADJUI.cg))) sl(cgHost, r[0], r[1].replace(/^\S+ /, ''), r[2], r[3], r[4], r[5], r[6], A_, 'mask');
+    };
+    [['sh', 'Shadows'], ['mi', 'Midtones'], ['hi', 'Highlights']].forEach(([k, l]) => {
+      const c = document.createElement('div'); c.className = 'chip' + (ADJUI.cg === k ? ' on' : ''); c.textContent = l;
+      c.onclick = () => { ADJUI.cg = k; rebuildMasks(); };
+      tabs.append(c);
+    });
+    showRange();
+    const bal = G.find(r => r[0] === 'cgBal');
+    sl(host, bal[0], bal[1], bal[2], bal[3], bal[4], bal[5], bal[6], A_, 'mask');
+  }
+  // the 1.11 multipliers, only where an old edit set them
+  if (m.adj.nr !== 1 || m.adj.sharp !== 1) {
+    host.insertAdjacentHTML('beforeend', '<div class="hint mhead">From an older version</div>');
+    sl(host, 'nr', 'Denoise ×', 0, 2, .05, 1, 'f2', A_, 'mask');
+    sl(host, 'sharp', 'Sharpen ×', 0, 2, .05, 1, 'f2', A_, 'mask');
+  }
 }
 
 /* ---------- on the photo ---------- */

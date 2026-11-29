@@ -46,7 +46,7 @@ function defaults() {
 }
 
 function defMaskAdj() {
-  return { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temp: 0, tint: 0, texture: 0, nr: 1, sharp: 1 };
+  return Object.assign({}, MASKMODEL.ADJ_DEFAULTS);
 }
 
 /* ---------------- global state ---------------- */
@@ -651,7 +651,15 @@ uniform float uVig, uVigF, uVigR, uGrain, uGrainS;
 uniform vec3 uCGs, uCGm, uCGh; uniform float uCGbal; uniform vec3 uCGlum;
 uniform float uHslH[8], uHslS[8], uHslL[8], uHslC[8];
 uniform int uMCount, uShowMask;
-uniform vec4 uMAdjA[MAXM], uMAdjB[MAXM], uMAdjC[MAXM], uMFlags[MAXM];
+// each mask's adjustments, one row of 10 texels per mask (packMaskParams):
+//  0 temp/100 tint/100 exposure contrast | 1 highlights shadows whites blacks
+//  2 texture clarity dehaze saturation   | 3 hue/360 sharpness noise moire
+//  4 defringe, colour tint (rgb)         | 5-7 grading sh/mid/hi (rgb offset, lum)
+//  8 denoise x, sharpen x, helper, legacy | 9 weight (Amount, visible), balance
+uniform highp sampler2D uMPar;
+uniform float uHasB; uniform vec3 uAirL;
+#define MP(k,i) texelFetch(uMPar, ivec2(k,i), 0)
+/*TONE_GLSL*/
 #define MAXRE 8
 uniform vec4 uRE[MAXRE]; uniform int uRECount; uniform float uREDark;
 in vec2 v; out vec4 o;
@@ -669,15 +677,31 @@ void main(){
   // each mask's coverage was rendered into its own layer (components combined,
   // feathered, edged, inverted); here it is only scaled by Amount (and 0 if hidden)
   float mc[MAXM];
-  for(int i=0;i<MAXM;i++) mc[i] = (i<uMCount) ? texture(uMaskArr, vec3(v, float(i))).r*uMFlags[i].y : 0.0;
+  for(int i=0;i<MAXM;i++) mc[i] = (i<uMCount) ? texture(uMaskArr, vec3(v, float(i))).r*MP(9,i).x : 0.0;
+  // Local adjustments as per-pixel parameters: every mask's sliders, weighted by its
+  // coverage here (times Amount), summed. Each operation below then runs once with
+  // these, the same way the global sliders do, so a local Highlights is the same
+  // regional curve as the global one and overlapping masks simply add up.
   float nrScale = 1.0, shScale = 1.0;
+  vec4 L0 = vec4(0.), L1 = vec4(0.), L2 = vec4(0.), L3 = vec4(0.), L4 = vec4(0.), L5 = vec4(0.), L6 = vec4(0.), L7 = vec4(0.);
+  float Lbal = 0.;
   for(int i=0;i<MAXM;i++){
-    if(i>=uMCount || uMAdjC[i].z > 0.5) continue;      // helpers only shape other masks
-    nrScale *= mix(1.0, uMAdjC[i].x, mc[i]);
-    shScale *= mix(1.0, uMAdjC[i].y, mc[i]);
+    if(i>=uMCount) break;
+    vec4 f8 = MP(8,i);
+    if(f8.z > 0.5) continue;                           // helpers only shape other masks
+    float w = mc[i];
+    if(w <= 0.0005) continue;
+    nrScale *= mix(1.0, f8.x, min(w,1.));
+    shScale *= mix(1.0, f8.y, min(w,1.));
+    if(f8.w < 0.5){ L0 += w*MP(0,i); L1 += w*MP(1,i); L2 += w*MP(2,i); }   // legacy masks: below
+    L3 += w*MP(3,i); L4 += w*MP(4,i); L5 += w*MP(5,i); L6 += w*MP(6,i); L7 += w*MP(7,i);
+    Lbal += w*MP(9,i).y;
   }
-  float nrL = clamp(uNrL*nrScale, 0.0, 1.0);
-  float nrC = clamp(uNrC*nrScale, 0.0, 1.0);
+  float nz = L3.z, keepNR = 1. + min(nz, 0.);           // Noise: + smooths more, - less
+  float nrL = clamp(uNrL*nrScale*keepNR + max(nz,0.)*0.7, 0.0, 1.0);
+  float nrC = clamp(uNrC*nrScale*keepNR + max(nz,0.)*0.5 + max(L3.w,0.)*0.9, 0.0, 1.0);   // Moiré: colour smoothing
+  // how much of an edge this is, for Defringe
+  float edgeF = clamp(abs(luma(c)-luma(low))/max(luma(low),0.02)*3., 0., 1.);
 
   // --- noise reduction: two rings for luminance, a chroma pyramid for colour ---
   if(nrL>0.001){
@@ -739,22 +763,57 @@ void main(){
     c = mix(c, vec3(n)*mix(1.,0.25,uREDark), sw*rw);
   }
 
-  // --- masks (local adjustments, linear light) ---
+  // --- masks made before 1.12: their first sliders the way they were applied then ---
   for(int i=0;i<MAXM;i++){
     if(i>=uMCount) break;
-    if(uMAdjC[i].z > 0.5) continue;                    // helper: shapes others, paints nothing
+    vec4 f8 = MP(8,i);
+    if(f8.z > 0.5 || f8.w < 0.5) continue;
     float w = mc[i];
     if(w<=0.001) continue;
-    vec4 a = uMAdjA[i], b = uMAdjB[i];
-    vec3 mc = toneOps(c, a.x, a.y, a.z, a.w, b.x, b.y, b.z);
-    if(b.w!=0.) mc += (c-sm)*b.w*2.2;
-    c = mix(c, mc, w);
+    vec4 a0 = MP(0,i), a1 = MP(1,i), a2 = MP(2,i);
+    vec3 m = toneOps(c, a0.z, a0.w, a1.x, a1.y, a2.w, a0.x*100., a0.y*100.);
+    if(a2.x!=0.) m += (c-sm)*a2.x*2.2;
+    c = mix(c, m, w);
+  }
+
+  // --- local light: white balance, exposure, dehaze, regional tone, clarity, contrast ---
+  if(L0 != vec4(0.) || L1 != vec4(0.) || L2.y != 0. || L2.z != 0.){
+    float l0 = log2(max(luma(c),1e-6)) - LOG_MID;
+    c *= wbGain(L0.x*100., L0.y*100.)*exp2(L0.z);
+    // the edge-aware base layer the global tone used (tone.js keeps it in alpha)
+    float B = uHasB > 0.5 ? texture(uBase, v).a : log2(max(luma(low),1e-6)) - LOG_MID;
+    if(L2.z > 0.){
+      // haze transmission from the smooth dark channel against the photo's haze colour,
+      // capped the way the global Dehaze is (at most ~4x gain)
+      float amt = clamp(L2.z, 0., 1.5);
+      vec3 rl = (low*wbGain(L0.x*100., L0.y*100.)*exp2(L0.z))/max(uAirL, vec3(1e-4));
+      float t = 1. - min(0.95, 0.85*amt)*clamp(min(rl.r, min(rl.g, rl.b)), 0., 1.);
+      t = max(t, mix(0.5, 0.24, clamp(amt, 0., 1.)));
+      c = max((c - uAirL)/t + uAirL, 0.);
+    } else if(L2.z < 0.){
+      vec3 veil = uAirL*min(1., 0.6*max(luma(c),0.02)/max(luma(uAirL),1e-4) + 0.25);
+      c = mix(c, veil, clamp(-L2.z, 0., 1.5)*0.35);
+    }
+    float l = log2(max(luma(c),1e-6)) - LOG_MID;
+    B += l - l0;                                       // exposure and haze are smooth: they move the base
+    float Bn = fWh(B, L1.z); Bn = fHi(Bn, L1.x); Bn = fSh(Bn, L1.y); Bn = fBl(Bn, L1.w);
+    float ln = l + (Bn - B);
+    if(L2.y != 0.){
+      float lf = log2(max(luma(sm),1e-6)) - LOG_MID + (l - l0);
+      float band = clamp(lf - B, -1.5, 1.5);
+      float quiet = smoothstep(0.02, 0.08, abs(band));
+      float mid = 1. - smoothstep(1.2, 4.0, abs(B + 0.4));
+      ln += L2.y*(L2.y > 0. ? 0.75 : 0.6)*band*mid*quiet;
+    }
+    c *= exp2(ln - l);
+    if(L0.w != 0.) c = 0.18*pow(max(c,1e-5)/0.18, vec3(1.+L0.w*0.7));
   }
 
   // dehaze and clarity are applied regionally before this pass (tone.js)
   // --- texture: the band between a very light smoothing and the light blur ---
   // fine edges and surface detail; not the finest pixel noise, not big shapes
-  if(uTexture!=0. && uHasLBlur>0.5){
+  float texAmt = uTexture + L2.x;
+  if(texAmt!=0. && uHasLBlur>0.5){
     vec2 tr = uTexel*uTexR;
     vec3 f = c*0.4 + (texture(uBase,v+vec2(tr.x,0.)).rgb + texture(uBase,v-vec2(tr.x,0.)).rgb
                     + texture(uBase,v+vec2(0.,tr.y)).rgb + texture(uBase,v-vec2(0.,tr.y)).rgb)*0.15;
@@ -762,15 +821,17 @@ void main(){
     float lg = texture(uLBlur,v).r;
     float band = clamp(lf - lg, -1.5, 1.5);
     float dark = smoothstep(-11.,-7.,lf);                 // leave deep-shadow noise alone
-    c = max(c*exp2(uTexture*(uTexture>0.?1.15:0.9)*band*dark), 0.);
-  } else if(uTexture!=0.) c = max(c+(c-sm)*uTexture*1.8, 0.);
+    c = max(c*exp2(texAmt*(texAmt>0.?1.15:0.9)*band*dark), 0.);
+  } else if(texAmt!=0.) c = max(c+(c-sm)*texAmt*1.8, 0.);
 
   // --- sharpen (unsharp with detail threshold) ---
-  if(uSharp*shScale>0.001){
+  float shAmt = uSharp*shScale + max(L3.y, 0.)*0.8;
+  if(shAmt>0.001){
     vec3 hi = c-sm;
     float e = clamp((abs(luma(hi))-0.004*(1.-uSharpD))*24.,0.,1.);
-    c = max(c + hi*uSharp*shScale*2.2*mix(1.,e,uSharpD), 0.);
+    c = max(c + hi*shAmt*2.2*mix(1.,e,uSharpD), 0.);
   }
+  if(L3.y < 0.) c = mix(c, sm, clamp(-L3.y, 0., 1.)*0.8);   // negative Sharpness softens
 
   // --- to display space ---
   vec3 d = clamp(l2s(c),0.,1.);
@@ -810,15 +871,33 @@ void main(){
     }
   }
 
-  // --- color grading ---
-  if(uCGs!=vec3(0.)||uCGm!=vec3(0.)||uCGh!=vec3(0.)||uCGlum!=vec3(0.)){
-    float L = clamp(luma(d)+uCGbal*0.3,0.,1.);
+  // --- local hue shift and defringe ---
+  if(L3.x != 0.){ vec3 hs = rgb2hsv(d); hs.x = fract(hs.x + L3.x); d = hsv2rgb(hs); }
+  if(L4.x > 0.){
+    // purple and green edges: colour fringes where a dark edge meets a bright one
+    vec3 hs = rgb2hsv(d); float H = hs.x*360.;
+    float purple = 1.-smoothstep(25.,45.,abs(H-290.)), green = 1.-smoothstep(25.,45.,abs(H-115.));
+    float f = max(purple, green*0.8)*smoothstep(0.15,0.35,hs.y)*edgeF;
+    d = mix(d, vec3(luma(d)), clamp(L4.x*f*1.3, 0., 1.));
+  }
+
+  // --- color grading (global plus local) ---
+  vec3 cgS = uCGs + L5.rgb, cgM = uCGm + L6.rgb, cgH = uCGh + L7.rgb;
+  vec3 cgL = uCGlum + vec3(L5.w, L6.w, L7.w);
+  if(cgS!=vec3(0.)||cgM!=vec3(0.)||cgH!=vec3(0.)||cgL!=vec3(0.)){
+    float L = clamp(luma(d)+(uCGbal+Lbal)*0.3,0.,1.);
     float ws = 1.-smoothstep(0.0,0.55,L);
     float wh = smoothstep(0.45,1.0,L);
     float wm = clamp(1.-ws-wh,0.,1.);
-    d = clamp(d + uCGs*ws + uCGm*wm + uCGh*wh, 0., 1.);
-    float lift = uCGlum.x*ws + uCGlum.y*wm + uCGlum.z*wh;
+    d = clamp(d + cgS*ws + cgM*wm + cgH*wh, 0., 1.);
+    float lift = cgL.x*ws + cgL.y*wm + cgL.z*wh;
     if(lift!=0.) d = clamp(d + lift*0.25*(1.-abs(luma(d)*2.-1.)*0.4), 0., 1.);
+  }
+  // --- local colour: a tint that keeps the brightness ---
+  if(L4.yzw != vec3(0.)){
+    // like a coloured filter: each channel scaled, then the brightness put back
+    float g0 = luma(d); vec3 t = d*max(1. + L4.yzw*1.6, 0.);
+    d = clamp(t*(g0/max(luma(t),1e-4)), 0., 1.);
   }
 
   // --- vibrance / saturation ---
@@ -835,7 +914,8 @@ void main(){
       if(uVib>0.) w *= 1.-0.75*skin;
       d = clamp(mix(vec3(g), d, 1.+uVib*w*1.25), 0., 1.);
     }
-    if(uSat!=0.) d = clamp(mix(vec3(luma(d)), d, 1.+uSat), 0., 1.);
+    float satAmt = uSat + L2.w;
+    if(satAmt!=0.) d = clamp(mix(vec3(luma(d)), d, 1.+satAmt), 0., 1.);
   }
 
   // --- vignette ---
@@ -859,6 +939,44 @@ void main(){
   }
   o = vec4(d,1.);
 }`;
+
+/* the tone curves come from tone.js; if it ever failed to load, local tone does nothing */
+const FALLBACK_TONE_GLSL = `const float LOG_MID = -2.4739312;
+float fWh(float e, float a){ return e; } float fHi(float e, float a){ return e; }
+float fSh(float e, float a){ return e; } float fBl(float e, float a){ return e; }`;
+
+/* every mask's adjustments as one row of 10 RGBA32F texels (see FS_FINAL) */
+let _mparTex = null;
+const _mparBuf = new Float32Array(MAXM * 10 * 4);
+function packMaskParams(masks, n, cg) {
+  const b = _mparBuf; b.fill(0);
+  for (let i = 0; i < n; i++) {
+    const m = masks[i], a = Object.assign(defMaskAdj(), m.adj), o = i * 40;
+    const put = (k, v) => b.set(v, o + k * 4);
+    const col = a.colorS ? hsv2rgbJS(a.colorH, 1, 1).map(x => (x - 0.5) * a.colorS / 100 * 0.6) : [0, 0, 0];
+    put(0, [a.temp / 100, a.tint / 100, a.exposure, a.contrast]);
+    put(1, [a.highlights, a.shadows, a.whites, a.blacks]);
+    put(2, [a.texture, a.clarity, a.dehaze, a.saturation]);
+    put(3, [a.hue / 360, a.sharpness, a.noise, a.moire]);
+    put(4, [a.defringe, col[0], col[1], col[2]]);
+    put(5, cg(a.shHue, a.shSat).concat([a.shLum / 100]));
+    put(6, cg(a.miHue, a.miSat).concat([a.miLum / 100]));
+    put(7, cg(a.hiHue, a.hiSat).concat([a.hiLum / 100]));
+    put(8, [a.nr, a.sharp, m.helper ? 1 : 0, a.legacyTone ? 1 : 0]);
+    put(9, [m.visible === false ? 0 : (m.amount === undefined ? 100 : m.amount) / 100, a.cgBal / 100, 0, 0]);
+  }
+  gl.activeTexture(gl.TEXTURE11);                       // its own unit: never disturb another binding
+  if (!_mparTex) {
+    _mparTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, _mparTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 10, MAXM);
+  }
+  gl.bindTexture(gl.TEXTURE_2D, _mparTex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 10, MAXM, gl.RGBA, gl.FLOAT, b);
+  return _mparTex;
+}
 
 let _emptyArr = null;
 function emptyMaskArray() {
@@ -908,7 +1026,7 @@ function initGL() {
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   PROG.base = compile(VS, FS_BASE);
   PROG.blur = compile(VS, FS_BLUR);
-  PROG.final = compile(VS, FS_FINAL);
+  PROG.final = compile(VS, FS_FINAL.replace('/*TONE_GLSL*/', typeof TONE_GLSL === 'string' ? TONE_GLSL : FALLBACK_TONE_GLSL));
   PROG.ds = compile(VS, FS_DS);
   PROG.show = compile(VS_FLIP, FS_SHOW);
   if (typeof toneInit === 'function') toneInit();
@@ -1100,20 +1218,18 @@ function develop(im, vw, vh, VS_, VO_, forExport, tag) {
   gl.uniform1fv(u.uHslH, new Float32Array(s.hslH));
   gl.uniform1fv(u.uHslS, new Float32Array(s.hslS));
   gl.uniform1fv(u.uHslL, new Float32Array(s.hslL));
-  // masks: coverage from their layers, adjustments from these arrays
+  // masks: coverage from their layers, adjustments from a small parameter texture
   const n = Math.min(s.masks.length, MAXM);
-  const aa = new Float32Array(MAXM * 4), ab = new Float32Array(MAXM * 4),
-    ac = new Float32Array(MAXM * 4), fl = new Float32Array(MAXM * 4);
-  for (let i = 0; i < n; i++) {
-    const m = s.masks[i], a = Object.assign(defMaskAdj(), m.adj);
-    aa.set([a.exposure, a.contrast, a.highlights, a.shadows], i * 4);
-    ab.set([a.saturation, a.temp, a.tint, a.texture], i * 4);
-    ac.set([a.nr, a.sharp, m.helper ? 1 : 0, 0], i * 4);
-    fl.set([0, m.visible === false ? 0 : (m.amount === undefined ? 100 : m.amount) / 100, 0, 0], i * 4);
-  }
   gl.uniform1i(u.uMCount, MK.count ? n : 0);
-  gl.uniform4fv(u.uMAdjA, aa); gl.uniform4fv(u.uMAdjB, ab);
-  gl.uniform4fv(u.uMAdjC, ac); gl.uniform4fv(u.uMFlags, fl);
+  gl.uniform1i(u.uMPar, tex(11, packMaskParams(s.masks, n, cg)));
+  gl.uniform1f(u.uHasB, T.base ? 1 : 0);
+  // local Dehaze needs the photo's haze colour (only measured when a mask uses it)
+  let airL = [1, 1, 1];
+  if (s.masks.some(m => m.adj && m.adj.dehaze)) {
+    const r = airlightRef(im), gw = wbGainJS(s.temp, s.tint), ex = Math.pow(2, s.exposure || 0);
+    airL = [r[0] * gw[0] * ex, r[1] * gw[1] * ex, r[2] * gw[2] * ex];
+  }
+  gl.uniform3f(u.uAirL, airL[0], airL[1], airL[2]);
   gl.activeTexture(gl.TEXTURE10);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, MK.tex || emptyMaskArray());
   gl.uniform1i(u.uMaskArr, 10);
