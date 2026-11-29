@@ -62,33 +62,45 @@ async function loadRecords(paths) {
     CHECKED.add(p);
     // older versions saved a record for every photo opened, edited or not
     const r = found[p];
-    if (r && (isEdited(r.settings) || (r.brushes || []).some(Boolean))) RECORDS.set(p, r);
+    if (r && (isEdited(r.settings) || (r.brushes || []).some(Boolean) || (r.bitmaps && Object.keys(r.bitmaps).length))) RECORDS.set(p, r);
   }
 }
 
-function hasBrushPaint(im) {
-  return (im.s.masks || []).some(m => m.type === 'brush');
-}
+/* painted masks and AI results keep their pixels in bitmaps (maskui.js),
+   saved with the record as PNG data, one per key */
+function usedBitmapKeys(im) { return MASKMODEL.bitmapKeys(im.s.masks || []); }
+function hasBrushPaint(im) { return usedBitmapKeys(im).size > 0; }
 
 /* canvases -> PNG data, only when paint has changed since the last time */
 function captureBrushes(im) {
-  if (im.brushRestore) return;                       // still restoring: the saved copy is the truth
-  if (!im.brushDirty || !im.brushes || !im.brushes.some(Boolean)) return;
-  im.brushData = [];
-  for (let i = 0; i < MAXBRUSH; i++) {
-    const b = im.brushes[i];
-    im.brushData[i] = b ? b.canvas.toDataURL('image/png') : null;
+  if (im.bitmapRestore) return;                      // still restoring: the saved copy is the truth
+  if (!im.bitmapDirty) return;
+  const keys = usedBitmapKeys(im), out = {};
+  for (const k of keys) {
+    const b = im.bitmaps && im.bitmaps[k];
+    if (b && b.canvas && b.canvas.width > 1) out[k] = { data: b.canvas.toDataURL('image/png'), space: b.space || 'src' };
+    else if (im.bitmapData && im.bitmapData[k]) out[k] = im.bitmapData[k];
   }
-  im.brushDirty = false;
+  im.bitmapData = out;
+  im.bitmapDirty = false;
+}
+
+/* records from before 1.12 kept up to four brush canvases by slot, in the frame */
+function bitmapDataFromRecord(rec) {
+  if (rec.bitmaps) return rec.bitmaps;
+  if (!rec.brushes || !rec.brushes.some(Boolean)) return null;
+  const out = {};
+  rec.brushes.forEach((url, i) => { if (url) out['b' + i] = { data: url, space: 'frame' }; });
+  return out;
 }
 
 function recordFor(im) {
   captureBrushes(im);
-  const paint = hasBrushPaint(im) && im.brushData && im.brushData.some(Boolean);
+  const paint = hasBrushPaint(im) && im.bitmapData && Object.keys(im.bitmapData).length > 0;
   if (!isEdited(im.s) && !paint) return null;
   return {
     settings: im.s,
-    brushes: paint ? im.brushData : undefined,
+    bitmaps: paint ? im.bitmapData : undefined,
     thumb: im.devThumb || undefined,
     updated: Date.now()
   };
@@ -145,7 +157,7 @@ function makeEntry(path, name) {
   const rec = RECORDS.get(path);
   if (rec && rec.settings) {
     im.s = Object.assign(defaults(), SCHEMA.migrateSettings(rec.settings));
-    im.brushData = rec.brushes || null;
+    im.bitmapData = bitmapDataFromRecord(rec);
     im.devThumb = rec.thumb || null;
     im.dirty = isEdited(im.s);
     im._savedJSON = JSON.stringify(Object.assign({}, rec, { updated: 0, path: undefined }));
@@ -179,7 +191,7 @@ function closePhoto(im, skipSave) {
   if (im.path && !skipSave) persistNow(im);
   cancelJobs(im);
   dropTextures(im);
-  (im.brushes || []).forEach(b => { if (b) b.canvas.width = b.canvas.height = 1; });
+  releaseBitmaps(im);
   im.waiters.splice(0).forEach(w => w.reject(new Error('closed')));
   if (im.path && PHOTOS.get(im.path) === im) PHOTOS.delete(im.path);
   const i = A.imgs.indexOf(im);
@@ -293,10 +305,7 @@ function unloadPhoto(im) {
   persistNow(im);
   cancelJobs(im);
   captureBrushes(im);
-  if (im.brushes && im.brushes.some(Boolean) && !im.brushRestore) {
-    im.brushes.forEach(b => { if (b) b.canvas.width = b.canvas.height = 1; });
-    im.brushes = [];
-  }
+  if (im.bitmaps && Object.keys(im.bitmaps).length && !im.bitmapRestore) releaseBitmaps(im);
   dropTextures(im);
   return freed;
 }
@@ -378,9 +387,8 @@ function installTexture(im, tex, w, h, stage, bytes) {
   for (const wt of im.waiters.slice()) {
     if (RANK[wt.stage] <= RANK[stage]) { im.waiters.splice(im.waiters.indexOf(wt), 1); wt.resolve(im); }
   }
-  if (im.brushData && !(im.brushes && im.brushes.some(Boolean))) warmBrushes(im);
+  if (im.bitmapData && !(im.bitmaps && Object.keys(im.bitmaps).length)) warmBrushes(im);
   if (cur) {
-    uploadAllBrushes();
     requestRender(true);
     if (typeof updateCapture === 'function') updateCapture();
   }
@@ -718,24 +726,25 @@ async function loadStill(im) {
 
 /* painted masks come back from their saved PNGs when a photo is opened again */
 function warmBrushes(im) {
-  if (!im.brushData || !im.brushData.some(Boolean) || (im.brushes && im.brushes.some(Boolean))) return Promise.resolve();
-  if (im.brushRestore) return im.brushRestore;
-  im.brushRestore = (async () => {
-    for (let i = 0; i < im.brushData.length; i++) {
-      const url = im.brushData[i];
+  if (!im.bitmapData || !Object.keys(im.bitmapData).length || (im.bitmaps && Object.keys(im.bitmaps).length)) return Promise.resolve();
+  if (im.bitmapRestore) return im.bitmapRestore;
+  im.bitmapRestore = (async () => {
+    for (const [key, v] of Object.entries(im.bitmapData)) {
+      const url = typeof v === 'string' ? v : v && v.data;
       if (!url) continue;
       const img = new Image();
       img.src = url;
       await img.decode();
-      const b = ensureBrush(i, im);
+      const b = ensureBitmap(im, key, (v && v.space) || 'frame', img.naturalWidth, img.naturalHeight);
       b.ctx.clearRect(0, 0, b.canvas.width, b.canvas.height);
       b.ctx.drawImage(img, 0, 0, b.canvas.width, b.canvas.height);
+      b.ver = (b.ver || 0) + 1;
     }
-  })().catch(e => console.warn('brush restore failed', e)).finally(() => {
-    im.brushRestore = null;
-    if (im === IM()) { uploadAllBrushes(); requestRender(false); }
+  })().catch(e => console.warn('mask paint restore failed', e)).finally(() => {
+    im.bitmapRestore = null;
+    if (im === IM()) requestRender(false);
   });
-  return im.brushRestore;
+  return im.bitmapRestore;
 }
 
 /* ============================================================

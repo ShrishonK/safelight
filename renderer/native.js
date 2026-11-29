@@ -273,9 +273,9 @@ window.exportDialog = function (scopeArg) {
         const outName = image.name.replace(/\.[^.]+$/, '') + EXPORT.suffix + '.' + ext;
         // render with this photo's curve and brush textures bound, then put the screen's back
         const keep = A.cur;
-        A.cur = A.imgs.indexOf(image); uploadAllBrushes(); uploadLUT();
+        A.cur = A.imgs.indexOf(image); uploadLUT();
         const pending = renderFull(image, EXPORT);   // all GPU work happens before its first await
-        A.cur = keep; if (A.cur >= 0) { uploadAllBrushes(); uploadLUT(); }
+        A.cur = keep; if (A.cur >= 0) { uploadLUT(); }
         const r = await pending;
         const bytes = new Uint8Array(await r.blob.arrayBuffer());
         last = dir ? await N.writeInto(dir, outName, bytes)
@@ -292,7 +292,7 @@ window.exportDialog = function (scopeArg) {
       busy(null);
     }
     A.cur = keepIm ? A.imgs.indexOf(keepIm) : -1;
-    if (A.cur >= 0) { uploadAllBrushes(); uploadLUT(); }
+    if (A.cur >= 0) { uploadLUT(); }
     requestRender(false);
     if (halfOnly) toast(`${halfOnly} photo${halfOnly > 1 ? 's' : ''} exported at half size — not enough memory for full`);
     if (typeof renderFolder === 'function') renderFolder();
@@ -428,11 +428,29 @@ function presetLib() {
 function savePresetLib() { N.storeSet({ presetLib: PREFS.presetLib || [] }); }
 const groupOf = p => p.builtin ? 'Built in' : (p.group || MY_GROUP);
 
+/* Mask components tied to this photo's pixels — paint, AI results — don't travel
+   in a preset; gradients and range masks do. A mask left with nothing is dropped. */
+const PHOTO_TOOLS = new Set(['bitmap', 'brush', 'ai.subject', 'ai.background', 'ai.sky', 'ai.object', 'ai.person', 'ai.landscape']);
+const isPhotoMask = m => (m.comps || []).some(c => PHOTO_TOOLS.has(c.tool));
+function portableMasks(masks) {
+  return (masks || []).map(m => Object.assign({}, m, { comps: (m.comps || []).filter(c => !PHOTO_TOOLS.has(c.tool)) }))
+    .filter(m => m.comps.some(c => c.tool !== 'ref'));
+}
+/* fresh ids for masks arriving from a preset, with references inside them kept pointing at each other */
+function reidMasks(masks) {
+  const map = new Map(masks.map(m => [m.id, idc()]));
+  return masks.map(m => Object.assign({}, m, {
+    id: map.get(m.id),
+    comps: m.comps.map(c => c.tool === 'ref' ? Object.assign({}, c, { id: idc(), p: Object.assign({}, c.p, { mask: map.get(c.p.mask) || '' }) }) : Object.assign({}, c, { id: idc() }))
+      .filter(c => c.tool !== 'ref' || c.p.mask)
+  }));
+}
+
 /* strip a live settings object down to something portable */
 function presetFromCurrent(name, group, notes) {
   const s = JSON.parse(JSON.stringify(S()));
   GEOM_KEYS.forEach(k => delete s[k]);
-  s.masks = (s.masks || []).filter(m => m.type !== 'brush');
+  s.masks = portableMasks(s.masks);
   return { app: 'safelight', kind: 'preset', version: 1, name, group: group || '', notes: notes || '', settings: s };
 }
 
@@ -450,7 +468,7 @@ function presetResult(im, p) {
   const cur = im.s;
   const keep = {};
   GEOM_KEYS.forEach(k => keep[k] = JSON.parse(JSON.stringify(cur[k] === undefined ? defaults()[k] : cur[k])));
-  const brushes = (cur.masks || []).filter(m => m.type === 'brush');   // your painting survives
+  const painted = (cur.masks || []).filter(isPhotoMask);                // your painting and AI masks survive
   const incoming = SCHEMA.migratePartial(p.settings || {});
   for (const k of Object.keys(incoming)) if (incoming[k] === null || incoming[k] === undefined) delete incoming[k];
   GEOM_KEYS.forEach(k => delete incoming[k]);
@@ -474,10 +492,8 @@ function presetResult(im, p) {
     return next;
   }
   next = Object.assign(defaults(), incoming, keep);
-  next.masks = (next.masks || []).filter(m => m.type !== 'brush').map(m => Object.assign(
-    { id: idc(), invert: false, opacity: 100, brush: -1 }, m,
-    { adj: Object.assign(defMaskAdj(), m.adj) }));
-  next.masks = next.masks.concat(brushes).slice(0, MAXM);
+  next.masks = reidMasks(portableMasks(MASKMODEL.migrateMasks(next.masks || []))).map(m => Object.assign(m, { adj: Object.assign(defMaskAdj(), m.adj) }));
+  next.masks = next.masks.concat(painted).slice(0, MAXM);
   return next;
 }
 

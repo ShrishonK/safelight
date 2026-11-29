@@ -8,7 +8,7 @@ const $ = (s, r) => (r || document).querySelector(s);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
 const HSL_BANDS = ['Red', 'Orange', 'Yellow', 'Green', 'Aqua', 'Blue', 'Purple', 'Magenta'];
-const MAXM = 6, MAXBRUSH = 4, MAXRE = 8;
+const MAXM = 16, MAXBRUSH = 4, MAXRE = 8;   // masks per photo (maskmodel.js MASK_MAX)
 
 function idc() { return Math.random().toString(36).slice(2, 9); }
 
@@ -16,7 +16,7 @@ function defCurve() { return [[0, 0], [1, 1]]; }
 
 function defaults() {
   return {
-    v: 2,                                  // settings schema version (schema.js)
+    v: 3,                                  // settings schema version (schema.js)
     // profile: the base look, applied in display space before the tone curve
     profile: { id: 'sl-standard', amount: 100 },
     // white balance: asShot (temp/tint 0), auto, or custom (eyedropper or sliders)
@@ -49,23 +49,10 @@ function defMaskAdj() {
   return { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temp: 0, tint: 0, texture: 0, nr: 1, sharp: 1 };
 }
 
-function newMask(type, w, h) {
-  const m = { id: idc(), type, name: '', invert: false, opacity: 100, adj: defMaskAdj(), brush: -1, show: true,
-    sub: [], inter: [], helper: false };
-  if (type === 'linear') m.geo = { x0: .5, y0: .25, x1: .5, y1: .75 };
-  if (type === 'radial') m.geo = { cx: .5, cy: .5, rx: .28, ry: .28, ang: 0, feather: 50 };
-  if (type === 'lum') m.geo = { lo: 0, hi: .35, feather: .12 };
-  if (type === 'color') m.geo = { hue: 210, tol: 30, satMin: .08 };
-  if (type === 'brush') m.geo = { size: 12, soft: 60, flow: 60 };
-  return m;
-}
-
-const MASKLABEL = { linear: 'Linear', radial: 'Radial', brush: 'Brush', lum: 'Luminance', color: 'Color' };
-
 /* ---------------- global state ---------------- */
 const A = {
   imgs: [], cur: -1, dummy: defaults(),
-  selMask: -1, curveCh: 'rgb', before: false, cropMode: false, redeyeMode: false,
+  selMask: -1, selComp: 0, curveCh: 'rgb', before: false, cropMode: false, redeyeMode: false,
   view: { zoom: 0, ox: 0, oy: 0, fit: true },
   clipboard: null, presets: {}, preview: null, hist: null, painting: false,
   drag: null
@@ -649,8 +636,11 @@ void main(){
 /* ---------- pass 3 : the developer ---------- */
 const FS_FINAL = `#version 300 es
 ${COMMON}
-#define MAXM 6
-uniform sampler2D uBase, uBlur, uBlur2, uLUT, uBrush0, uBrush1, uBrush2, uBrush3;
+#define MAXM 16
+precision highp sampler2DArray;
+uniform sampler2D uBase, uBlur, uBlur2, uLUT;
+uniform sampler2DArray uMaskArr;                    // one layer per mask (maskgpu.js)
+uniform vec3 uOvColor; uniform float uOvOpacity;
 uniform vec2 uTexel, uVS, uVO;
 uniform float uAspect, uSeed;
 uniform float uTexture, uVib, uSat, uTexR, uHasLBlur;
@@ -661,44 +651,12 @@ uniform float uVig, uVigF, uVigR, uGrain, uGrainS;
 uniform vec3 uCGs, uCGm, uCGh; uniform float uCGbal; uniform vec3 uCGlum;
 uniform float uHslH[8], uHslS[8], uHslL[8], uHslC[8];
 uniform int uMCount, uShowMask;
-uniform float uMType[MAXM];
-uniform vec4 uMGeoA[MAXM], uMGeoB[MAXM], uMAdjA[MAXM], uMAdjB[MAXM], uMAdjC[MAXM], uMFlags[MAXM];
+uniform vec4 uMAdjA[MAXM], uMAdjB[MAXM], uMAdjC[MAXM], uMFlags[MAXM];
 #define MAXRE 8
 uniform vec4 uRE[MAXRE]; uniform int uRECount; uniform float uREDark;
 in vec2 v; out vec4 o;
 
 float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-
-float maskW(int i, vec2 iuv, vec3 lin){
-  float ty = uMType[i]; vec4 ga = uMGeoA[i], gb = uMGeoB[i]; float w = 0.;
-  if(ty<1.5){
-    vec2 d = ga.zw-ga.xy; float l2 = max(dot(d,d),1e-6);
-    w = smoothstep(0.,1.,clamp(dot(iuv-ga.xy,d)/l2,0.,1.));
-  } else if(ty<2.5){
-    vec2 p = iuv-ga.xy; p.x *= uAspect;
-    float ca=cos(gb.x), sa=sin(gb.x);
-    vec2 q = vec2(p.x*ca+p.y*sa, -p.x*sa+p.y*ca);
-    float d = length(q/max(vec2(ga.z*uAspect,ga.w),vec2(1e-4)));
-    float f = clamp(gb.y,0.02,1.);
-    w = 1.-smoothstep(1.-f,1.,d);
-  } else if(ty<3.5){
-    int bi = int(uMFlags[i].z); vec2 bu = vec2(iuv.x,iuv.y);
-    if(bi==0) w = texture(uBrush0,bu).a;
-    else if(bi==1) w = texture(uBrush1,bu).a;
-    else if(bi==2) w = texture(uBrush2,bu).a;
-    else w = texture(uBrush3,bu).a;
-  } else if(ty<4.5){
-    float L = l2s(vec3(max(luma(lin),0.))).r;
-    float f = max(gb.z,0.004);
-    w = smoothstep(ga.x-f,ga.x+f,L)*(1.-smoothstep(ga.y-f,ga.y+f,L));
-  } else {
-    vec3 hs = rgb2hsv(clamp(l2s(lin),0.,1.));
-    float dh = abs(hs.x*360.-ga.x); dh = min(dh,360.-dh);
-    w = (1.-smoothstep(ga.y*0.55,ga.y,dh))*smoothstep(gb.x*0.4,gb.x,hs.y);
-  }
-  if(uMFlags[i].x>0.5) w = 1.-w;
-  return clamp(w,0.,1.)*uMFlags[i].y;
-}
 
 void main(){
   vec2 iuv = (v-0.5)*uVS + uVO;
@@ -708,24 +666,10 @@ void main(){
   // Mask weights are needed before denoising, not after: a mask can scale how
   // much noise reduction and sharpening reach its region, so a subject can be
   // left crisp while the sky behind it is smoothed hard.
-  float mw[MAXM];
-  for(int i=0;i<MAXM;i++) mw[i] = (i<uMCount) ? maskW(i, iuv, c) : 0.0;
-  // composition: a mask can have others subtracted from it or intersected with
-  // it, which is how you put a gradient behind a subject
+  // each mask's coverage was rendered into its own layer (components combined,
+  // feathered, edged, inverted); here it is only scaled by Amount (and 0 if hidden)
   float mc[MAXM];
-  for(int i=0;i<MAXM;i++){
-    float w = mw[i];
-    if(i<uMCount && w>0.0){
-      int sub = int(uMFlags[i].w + 0.5), inter = int(uMAdjC[i].w + 0.5);
-      for(int j=0;j<MAXM;j++){
-        if(j>=uMCount || j==i) continue;
-        int bit = 1 << j;
-        if((sub & bit) != 0) w *= (1.0 - mw[j]);
-        if((inter & bit) != 0) w *= mw[j];
-      }
-    }
-    mc[i] = w;
-  }
+  for(int i=0;i<MAXM;i++) mc[i] = (i<uMCount) ? texture(uMaskArr, vec3(v, float(i))).r*uMFlags[i].y : 0.0;
   float nrScale = 1.0, shScale = 1.0;
   for(int i=0;i<MAXM;i++){
     if(i>=uMCount || uMAdjC[i].z > 0.5) continue;      // helpers only shape other masks
@@ -910,11 +854,20 @@ void main(){
   }
 
   if(uShowMask>=0){
-    float w = mc[uShowMask];
-    d = mix(d*0.55, vec3(0.94,0.30,0.22), w*0.62);
+    float w = texture(uMaskArr, vec3(v, float(uShowMask))).r;
+    d = mix(d, uOvColor, w*uOvOpacity);
   }
   o = vec4(d,1.);
 }`;
+
+let _emptyArr = null;
+function emptyMaskArray() {
+  if (_emptyArr) return _emptyArr;
+  _emptyArr = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, _emptyArr);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R8, 1, 1, 1);
+  return _emptyArr;
+}
 
 /* ---------------- gl plumbing ---------------- */
 function compile(vsrc, fsrc) {
@@ -959,13 +912,13 @@ function initGL() {
   PROG.ds = compile(VS, FS_DS);
   PROG.show = compile(VS_FLIP, FS_SHOW);
   if (typeof toneInit === 'function') toneInit();
+  if (typeof maskGpuInit === 'function') maskGpuInit();
   LUTTEX = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, LUTTEX);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  for (let i = 0; i < MAXBRUSH; i++) BRUSHTEX[i] = mkTex();
 }
 
 function mkTex() {
@@ -1087,6 +1040,9 @@ function develop(im, vw, vh, VS_, VO_, forExport, tag) {
   const T = toneStage(im, s, pre, vw, vh, VS_, P);
   const base = T.base || pre;
 
+  // masks into their layers (maskgpu.js); redrawn only when their shape changes
+  const MK = typeof renderMasks === 'function' ? renderMasks(im, s, vw, vh, VS_, VO_, G, P, base.tex, srcTex) : { tex: null, count: 0 };
+
   // pass 2 : low-frequency blur at quarter res
   u = use(PROG.blur);
   const F = 0.0062;                       // halo radius as a fraction of the frame
@@ -1116,7 +1072,6 @@ function develop(im, vw, vh, VS_, VO_, forExport, tag) {
   gl.uniform1i(u.uBlur, tex(1, b2.tex));
   gl.uniform1i(u.uBlur2, tex(7, b4.tex));
   gl.uniform1i(u.uLUT, tex(2, LUTTEX));
-  for (let i = 0; i < MAXBRUSH; i++) gl.uniform1i(u['uBrush' + i], tex(3 + i, BRUSHTEX[i]));
   gl.uniform2f(u.uTexel, 1 / vw, 1 / vh);
   gl.uniform2f(u.uVS, VS_[0], VS_[1]); gl.uniform2f(u.uVO, VO_[0], VO_[1]);
   gl.uniform1f(u.uAspect, G.outW / G.outH);
@@ -1143,45 +1098,35 @@ function develop(im, vw, vh, VS_, VO_, forExport, tag) {
   gl.uniform1fv(u.uHslH, new Float32Array(s.hslH));
   gl.uniform1fv(u.uHslS, new Float32Array(s.hslS));
   gl.uniform1fv(u.uHslL, new Float32Array(s.hslL));
-  // masks
+  // masks: coverage from their layers, adjustments from these arrays
   const n = Math.min(s.masks.length, MAXM);
-  const ty = new Float32Array(MAXM), ga = new Float32Array(MAXM * 4), gb = new Float32Array(MAXM * 4),
-    aa = new Float32Array(MAXM * 4), ab = new Float32Array(MAXM * 4),
+  const aa = new Float32Array(MAXM * 4), ab = new Float32Array(MAXM * 4),
     ac = new Float32Array(MAXM * 4), fl = new Float32Array(MAXM * 4);
-  const TY = { linear: 1, radial: 2, brush: 3, lum: 4, color: 5 };
   for (let i = 0; i < n; i++) {
-    const m = s.masks[i], g = m.geo, a = m.adj;
-    ty[i] = TY[m.type];
-    if (m.type === 'linear') ga.set([g.x0, g.y0, g.x1, g.y1], i * 4);
-    else if (m.type === 'radial') { ga.set([g.cx, g.cy, g.rx, g.ry], i * 4); gb.set([g.ang * Math.PI / 180, g.feather / 100, 0, 0], i * 4); }
-    else if (m.type === 'lum') { ga.set([g.lo, g.hi, 0, 0], i * 4); gb.set([0, 0, g.feather, 0], i * 4); }
-    else if (m.type === 'color') { ga.set([g.hue, g.tol, 0, 0], i * 4); gb.set([g.satMin, 0, 0, 0], i * 4); }
+    const m = s.masks[i], a = Object.assign(defMaskAdj(), m.adj);
     aa.set([a.exposure, a.contrast, a.highlights, a.shadows], i * 4);
     ab.set([a.saturation, a.temp, a.tint, a.texture], i * 4);
-    // presets written before these existed leave them undefined; 1 = unchanged
-    ac.set([a.nr === undefined ? 1 : a.nr, a.sharp === undefined ? 1 : a.sharp, 0, 0], i * 4);
-    const bits = (list) => {
-      let v = 0;
-      (list || []).forEach(id => {
-        const k = s.masks.findIndex(x => x.id === id);
-        if (k >= 0 && k < MAXM && k !== i) v |= (1 << k);
-      });
-      return v;
-    };
-    fl.set([m.invert ? 1 : 0, m.opacity / 100, Math.max(0, m.brush), bits(m.sub)], i * 4);
-    ac[i * 4 + 2] = m.helper ? 1 : 0;
-    ac[i * 4 + 3] = bits(m.inter);
+    ac.set([a.nr, a.sharp, m.helper ? 1 : 0, 0], i * 4);
+    fl.set([0, m.visible === false ? 0 : (m.amount === undefined ? 100 : m.amount) / 100, 0, 0], i * 4);
   }
-  gl.uniform1i(u.uMCount, n);
-  gl.uniform1fv(u.uMType, ty); gl.uniform4fv(u.uMGeoA, ga); gl.uniform4fv(u.uMGeoB, gb);
+  gl.uniform1i(u.uMCount, MK.count ? n : 0);
   gl.uniform4fv(u.uMAdjA, aa); gl.uniform4fv(u.uMAdjB, ab);
   gl.uniform4fv(u.uMAdjC, ac); gl.uniform4fv(u.uMFlags, fl);
+  gl.activeTexture(gl.TEXTURE10);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, MK.tex || emptyMaskArray());
+  gl.uniform1i(u.uMaskArr, 10);
   const re = (s.redeye || []).slice(0, MAXRE), rv = new Float32Array(MAXRE * 4);
   re.forEach((e, i) => rv.set([e.x, e.y, e.r, 0], i * 4));
   gl.uniform4fv(u.uRE, rv); gl.uniform1i(u.uRECount, re.length);
   gl.uniform1f(u.uREDark, (s.redeyeDark === undefined ? 50 : s.redeyeDark) / 100);
-  const showing = (!forExport && A.selMask >= 0 && A.showMask && A.selMask < n) ? A.selMask : -1;
+  const showing = (!forExport && im === IM() && A.selMask >= 0 && A.showMask && A.selMask < n) ? A.selMask : -1;
   gl.uniform1i(u.uShowMask, showing);
+  if (showing >= 0) {
+    const ov = s.masks[showing].overlay || { color: '#ff3b30', opacity: 55 };
+    const hx = String(ov.color || '#ff3b30').replace('#', '');
+    gl.uniform3f(u.uOvColor, parseInt(hx.slice(0, 2), 16) / 255, parseInt(hx.slice(2, 4), 16) / 255, parseInt(hx.slice(4, 6), 16) / 255);
+    gl.uniform1f(u.uOvOpacity, (ov.opacity === undefined ? 55 : ov.opacity) / 100);
+  }
   draw();
   return { out, base, G };
 }
@@ -1361,248 +1306,6 @@ function rebuildHSL() {
 }
 
 /* ---------------- masks ---------------- */
-function addMask(type) {
-  if (A.cur < 0) { toast('Open a photo first'); return; }
-  const s = S();
-  if (s.masks.length >= MAXM) { toast('Six masks max per photo'); return; }
-  const m = newMask(type);
-  if (type === 'brush') {
-    const used = s.masks.filter(x => x.type === 'brush').length;
-    if (used >= MAXBRUSH) { toast('Four brush masks max'); return; }
-    m.brush = used; ensureBrush(used);
-  }
-  m.name = MASKLABEL[type] + ' ' + (s.masks.length + 1);
-  s.masks.push(m); A.selMask = s.masks.length - 1; A.showMask = true;
-  rebuildMasks(); requestRender(true);
-}
-
-function rebuildMasks() {
-  const list = $('#maskList'), host = $('#maskHost'); if (!list) return;
-  clearGroup('mask'); list.innerHTML = ''; host.innerHTML = '';
-  const s = S(), ms = s.masks;
-  $('#maskBadge').textContent = ms.length ? ms.length + '/' + MAXM : '';
-  if (!ms.length) { list.innerHTML = '<div class="empty">No masks. Add one above — each carries its own exposure, colour and texture.</div>'; drawOverlay(); return; }
-  ms.forEach((m, i) => {
-    const d = document.createElement('div'); d.className = 'mitem' + (i === A.selMask ? ' sel' : '');
-    d.innerHTML = `<span class="k">${MASKLABEL[m.type]}</span><span class="nm">${m.name}</span><span class="x">×</span>`;
-    d.onclick = e => {
-      if (e.target.classList.contains('x')) {
-        ms.splice(i, 1); if (A.selMask >= ms.length) A.selMask = ms.length - 1;
-        rebuildMasks(); requestRender(true); return;
-      }
-      A.selMask = i; A.showMask = true; rebuildMasks(); requestRender(true);
-    };
-    list.append(d);
-  });
-  const m = ms[A.selMask]; if (!m) return;
-  const nameRow = document.createElement('div'); nameRow.className = 'field'; nameRow.style.margin = '2px 0 6px';
-  const nameIn = document.createElement('input'); nameIn.type = 'text'; nameIn.value = m.name;
-  nameIn.style.flex = '1'; nameIn.style.minWidth = '0';
-  nameIn.oninput = () => { m.name = nameIn.value; };
-  nameIn.onchange = () => rebuildMasks();
-  const dup = document.createElement('div'); dup.className = 'chip'; dup.textContent = 'Duplicate';
-  dup.title = 'Copy this mask so you can trim the copy to one part';
-  dup.onclick = () => duplicateMask(A.selMask);
-  nameRow.append(nameIn, dup);
-  host.append(nameRow);
-
-  const opts = document.createElement('div'); opts.className = 'grp'; host.append(opts);
-  const inv = document.createElement('div'); inv.className = 'chip' + (m.invert ? ' on' : ''); inv.textContent = 'Invert';
-  inv.onclick = () => { m.invert = !m.invert; inv.classList.toggle('on', m.invert); requestRender(true); }; opts.append(inv);
-  const hlp = document.createElement('div'); hlp.className = 'chip' + (m.helper ? ' on' : '');
-  hlp.textContent = 'Helper only'; hlp.title = 'Shape other masks without applying its own adjustments';
-  hlp.onclick = () => { m.helper = !m.helper; hlp.classList.toggle('on', m.helper); requestRender(true); };
-  opts.append(hlp);
-  const shw = document.createElement('div'); shw.className = 'chip' + (A.showMask ? ' on' : ''); shw.textContent = 'Show overlay';
-  shw.onclick = () => { A.showMask = !A.showMask; shw.classList.toggle('on', A.showMask); requestRender(true); }; opts.append(shw);
-  if (m.type === 'brush') {
-    ['Grow', 'Shrink', 'Soften'].forEach(label => {
-      const c = document.createElement('div'); c.className = 'chip'; c.textContent = label;
-      c.onclick = () => morphBrush(m.brush, label.toLowerCase() === 'soften' ? 'feather' : label.toLowerCase());
-      opts.append(c);
-    });
-    const clr = document.createElement('div'); clr.className = 'chip'; clr.textContent = 'Clear paint';
-    clr.onclick = () => { const bc = ensureBrush(m.brush); bc.ctx.clearRect(0, 0, bc.canvas.width, bc.canvas.height); IM().brushDirty = true; uploadBrush(m.brush); requestRender(true); };
-    opts.append(clr);
-  }
-  sl(host, 'opacity', 'Mask opacity', 0, 100, 1, 100, 'int', () => m, 'mask');
-
-  // subtract or intersect the other masks — this is how a gradient goes behind a subject
-  if (ms.length > 1) {
-    host.insertAdjacentHTML('beforeend', '<div class="divline"></div><div class="hint">Combine with</div>');
-    const wrap = document.createElement('div'); wrap.className = 'mlist'; host.append(wrap);
-    ms.forEach((other, j) => {
-      if (other.id === m.id) return;
-      const row = document.createElement('div'); row.className = 'mitem';
-      const state = (m.sub || []).includes(other.id) ? 'sub'
-        : (m.inter || []).includes(other.id) ? 'inter' : 'off';
-      row.innerHTML = `<span class="nm"></span><span class="k" style="letter-spacing:0"></span>`;
-      row.querySelector('.nm').textContent = other.name;
-      const tag = row.querySelector('.k');
-      const label = { off: 'ignore', sub: 'subtract', inter: 'intersect' };
-      const paint = st => {
-        tag.textContent = label[st];
-        tag.style.color = st === 'off' ? 'var(--faint)' : 'var(--amber)';
-        row.classList.toggle('sel', st !== 'off');
-      };
-      paint(state);
-      row.onclick = () => {
-        m.sub = (m.sub || []).filter(x => x !== other.id);
-        m.inter = (m.inter || []).filter(x => x !== other.id);
-        const cur = tag.textContent;
-        const next = cur === 'ignore' ? 'sub' : cur === 'subtract' ? 'inter' : 'off';
-        if (next === 'sub') m.sub.push(other.id);
-        if (next === 'inter') m.inter.push(other.id);
-        paint(next);
-        requestRender(true);
-      };
-      wrap.append(row);
-    });
-  }
-
-  host.insertAdjacentHTML('beforeend', '<div class="divline"></div>');
-  if (m.type === 'radial') {
-    sl(host, 'feather', 'Feather', 2, 100, 1, 50, 'int', () => m.geo, 'mask');
-    sl(host, 'ang', 'Rotation', -180, 180, 1, 0, 'int', () => m.geo, 'mask');
-  } else if (m.type === 'lum') {
-    sl(host, 'lo', 'Range start', 0, 1, .005, 0, 'f2', () => m.geo, 'mask');
-    sl(host, 'hi', 'Range end', 0, 1, .005, .35, 'f2', () => m.geo, 'mask');
-    sl(host, 'feather', 'Falloff', .005, .4, .005, .12, 'f2', () => m.geo, 'mask');
-  } else if (m.type === 'color') {
-    sl(host, 'hue', 'Target hue', 0, 360, 1, 210, 'int', () => m.geo, 'mask');
-    sl(host, 'tol', 'Hue range', 5, 120, 1, 30, 'int', () => m.geo, 'mask');
-    sl(host, 'satMin', 'Min saturation', 0, .5, .005, .08, 'f2', () => m.geo, 'mask');
-  } else if (m.type === 'brush') {
-    sl(host, 'size', 'Brush size', 1, 60, .5, 12, 'f2', () => m.geo, 'mask');
-    sl(host, 'soft', 'Feather', 0, 100, 1, 60, 'int', () => m.geo, 'mask');
-    sl(host, 'flow', 'Flow', 5, 100, 1, 60, 'int', () => m.geo, 'mask');
-    host.insertAdjacentHTML('beforeend', '<div class="hint">Paint on the photo. Hold <b>Alt</b> to erase, <b>[</b> / <b>]</b> resize.</div>');
-  } else {
-    host.insertAdjacentHTML('beforeend', '<div class="hint">Drag the handles on the photo to place the gradient.</div>');
-  }
-  host.insertAdjacentHTML('beforeend', '<div class="divline"></div>');
-  const A_ = () => m.adj;
-  sl(host, 'exposure', 'Exposure', -4, 4, .01, 0, 'f2', A_, 'mask');
-  sl(host, 'contrast', 'Contrast', -1, 1, .01, 0, 'f2', A_, 'mask');
-  sl(host, 'highlights', 'Highlights', -1, 1, .01, 0, 'f2', A_, 'mask');
-  sl(host, 'shadows', 'Shadows', -1, 1, .01, 0, 'f2', A_, 'mask');
-  sl(host, 'saturation', 'Saturation', -1, 1, .01, 0, 'f2', A_, 'mask');
-  sl(host, 'temp', 'Temperature', -100, 100, 1, 0, 'int', A_, 'mask');
-  sl(host, 'tint', 'Tint', -100, 100, 1, 0, 'int', A_, 'mask');
-  sl(host, 'texture', 'Texture', -1, 1, .01, 0, 'f2', A_, 'mask');
-  host.insertAdjacentHTML('beforeend', '<div class="divline"></div>');
-  sl(host, 'nr', 'Denoise ×', 0, 2, .05, 1, 'f2', A_, 'mask');
-  sl(host, 'sharp', 'Sharpen ×', 0, 2, .05, 1, 'f2', A_, 'mask');
-  host.insertAdjacentHTML('beforeend', '<div class="hint">Denoise 0 leaves this region untouched by noise reduction; 2 doubles it. Put a mask on your subject at 0 and the sky stays smooth while he stays sharp.</div>');
-  drawOverlay();
-}
-
-
-/* ---------------- carving a selection into parts ---------------- */
-function freeBrushSlot(masks) {
-  const used = new Set(masks.filter(m => m.type === 'brush' && m.brush >= 0).map(m => m.brush));
-  for (let i = 0; i < MAXBRUSH; i++) if (!used.has(i)) return i;
-  return -1;
-}
-
-/* copy a mask so it can be trimmed down to one part of the subject */
-function duplicateMask(i) {
-  const s = S(), src = s.masks[i];
-  if (!src) return;
-  if (s.masks.length >= MAXM) { toast('Six masks max'); return; }
-  const copy = JSON.parse(JSON.stringify(src));
-  copy.id = idc();
-  copy.name = src.name + ' copy';
-  copy.sub = []; copy.inter = [];
-  if (src.type === 'brush') {
-    const slot = freeBrushSlot(s.masks);
-    if (slot < 0) { toast('Four brush masks max — this one cannot be copied'); return; }
-    const from = ensureBrush(src.brush), to = ensureBrush(slot);
-    to.ctx.clearRect(0, 0, to.canvas.width, to.canvas.height);
-    to.ctx.drawImage(from.canvas, 0, 0, to.canvas.width, to.canvas.height);
-    copy.brush = slot;
-    IM().brushDirty = true;
-    uploadBrush(slot);
-  }
-  s.masks.splice(i + 1, 0, copy);
-  A.selMask = i + 1;
-  rebuildMasks(); requestRender(true);
-  toast('Duplicated — trim this copy to the part you want');
-}
-
-/* grow, shrink or soften a painted mask: blur once, then re-threshold */
-function morphBrush(idx, mode) {
-  const b = ensureBrush(idx);
-  if (!b) return;
-  const c = b.canvas, w = c.width, h = c.height;
-  const r = Math.max(2, Math.round(Math.max(w, h) * 0.012));
-  const tmp = document.createElement('canvas');
-  tmp.width = w; tmp.height = h;
-  const tc = tmp.getContext('2d');
-  tc.filter = `blur(${r}px)`;
-  tc.drawImage(c, 0, 0);
-  tc.filter = 'none';
-  const id = tc.getImageData(0, 0, w, h);
-  const d = id.data;
-  // put the 50% crossing at t: below t erodes away, above it fills in
-  const t = mode === 'grow' ? 0.25 : mode === 'shrink' ? 0.75 : -1;
-  for (let i = 0; i < d.length; i += 4) {
-    let a = d[i + 3] / 255;
-    if (t >= 0) a = Math.max(0, Math.min(1, (a - (t - 0.06)) / 0.12));
-    d[i] = d[i + 1] = d[i + 2] = 255;
-    d[i + 3] = Math.round(a * 255);
-  }
-  const cx = c.getContext('2d');
-  cx.clearRect(0, 0, w, h);
-  cx.putImageData(id, 0, 0);
-  IM().brushDirty = true;
-  uploadBrush(idx);
-  requestRender(true);
-}
-
-/* ---------------- brush surfaces ---------------- */
-function ensureBrush(i, im) {
-  im = im || IM(); if (!im) return null;
-  im.brushes = im.brushes || [];
-  if (!im.brushes[i]) {
-    const G = geom(im.s, im.w, im.h);
-    const long = 1024, sc = long / Math.max(G.outW, G.outH);
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(8, Math.round(G.outW * sc)); canvas.height = Math.max(8, Math.round(G.outH * sc));
-    im.brushes[i] = { canvas, ctx: canvas.getContext('2d', { willReadFrequently: false }) };
-  }
-  return im.brushes[i];
-}
-function uploadBrush(i) {
-  const b = ensureBrush(i); if (!b) return;
-  gl.bindTexture(gl.TEXTURE_2D, BRUSHTEX[i]);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, b.canvas);
-}
-function uploadAllBrushes() {
-  const im = IM();
-  for (let i = 0; i < MAXBRUSH; i++) {
-    if (im && im.brushes && im.brushes[i]) uploadBrush(i);
-    else { gl.bindTexture(gl.TEXTURE_2D, BRUSHTEX[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0])); }
-  }
-}
-function paintAt(m, iuv, erase) {
-  const b = ensureBrush(m.brush); if (!b) return;
-  const W = b.canvas.width, H = b.canvas.height;
-  const r = Math.max(2, m.geo.size / 100 * Math.max(W, H));
-  const x = iuv[0] * W, y = iuv[1] * H;
-  const ctx = b.ctx;
-  ctx.globalCompositeOperation = erase ? 'destination-out' : 'source-over';
-  const soft = clamp(m.geo.soft / 100, 0, .98);
-  const g = ctx.createRadialGradient(x, y, r * (1 - soft), x, y, r);
-  const a = m.geo.flow / 100;
-  g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
-  ctx.globalCompositeOperation = 'source-over';
-  IM().brushDirty = true;
-}
-
-/* ---------------- view + render ---------------- */
 function viewInfo() {
   const im = IM(); if (!im) return null;
   const st = $('#stage').getBoundingClientRect();
@@ -1779,27 +1482,7 @@ function drawOverlay() {
     }
     return;
   }
-  const m = im.s.masks[A.selMask]; if (!m || !A.showMask) return;
-  g.strokeStyle = '#e9a23b'; g.lineWidth = 1.4;
-  if (m.type === 'linear') {
-    const a = img2screen(V, m.geo.x0, m.geo.y0), b = img2screen(V, m.geo.x1, m.geo.y1);
-    g.setLineDash([5, 4]); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]);
-    // band lines perpendicular
-    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L * 2000, ny = dx / L * 2000;
-    g.strokeStyle = 'rgba(233,162,59,.5)';
-    [[a, 1], [b, 1]].forEach(([p]) => { g.beginPath(); g.moveTo(p[0] - nx, p[1] - ny); g.lineTo(p[0] + nx, p[1] + ny); g.stroke(); });
-    dot(a[0], a[1], true); dot(b[0], b[1], true);
-  } else if (m.type === 'radial') {
-    const c = img2screen(V, m.geo.cx, m.geo.cy);
-    const rx = m.geo.rx / V.VS[0] * V.cssW, ry = m.geo.ry / V.VS[1] * V.cssH;
-    g.save(); g.translate(c[0], c[1]); g.rotate(m.geo.ang * Math.PI / 180);
-    g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, 6.2832); g.stroke();
-    g.setLineDash([4, 4]); g.strokeStyle = 'rgba(233,162,59,.4)';
-    const f = 1 - clamp(m.geo.feather / 100, .02, 1);
-    g.beginPath(); g.ellipse(0, 0, rx * f, ry * f, 0, 0, 6.2832); g.stroke(); g.setLineDash([]);
-    g.restore();
-    dot(c[0], c[1], true);
-  }
+  drawMaskOverlay(g, V);
 }
 
 /* ---------------- stage interaction ---------------- */
@@ -1827,22 +1510,7 @@ function wireStage() {
 
     if (A.cropMode) { startCropDrag(e, V, iuv); return; }
     if (A.redeyeMode && !e.shiftKey) { redeyeDown(e, V, iuv); return; }
-    const m = s.masks[A.selMask];
-    if (m && m.type === 'brush' && !e.shiftKey && e.button === 0) {
-      A.painting = true; paintAt(m, iuv, e.altKey); uploadBrush(m.brush); requestRender(false);
-      A.drag = { kind: 'paint', m, erase: e.altKey }; return;
-    }
-    if (m && (m.type === 'linear' || m.type === 'radial') && !e.shiftKey && e.button === 0) {
-      const near = (px, py) => { const a = img2screen(V, px, py), b = img2screen(V, iuv[0], iuv[1]); return Math.hypot(a[0] - b[0], a[1] - b[1]) < 16; };
-      if (m.type === 'linear') {
-        if (near(m.geo.x0, m.geo.y0)) { A.drag = { kind: 'lin0', m }; return; }
-        if (near(m.geo.x1, m.geo.y1)) { A.drag = { kind: 'lin1', m }; return; }
-        A.drag = { kind: 'linmove', m, o: [...iuv], g: { ...m.geo } }; return;
-      } else {
-        if (near(m.geo.cx, m.geo.cy)) { A.drag = { kind: 'radmove', m, o: [...iuv], g: { ...m.geo } }; return; }
-        A.drag = { kind: 'radsize', m, o: [...iuv], g: { ...m.geo } }; return;
-      }
-    }
+    if (maskPointerDown(e, V, iuv)) return;
     A.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: A.view.ox, oy: A.view.oy, VS: V.VS, cssW: V.cssW, cssH: V.cssH };
   });
 
@@ -1855,20 +1523,9 @@ function wireStage() {
       A.view.oy = d.oy - (e.clientY - d.sy) / d.cssH * d.VS[1];
       requestRender(false); return;
     }
-    if (d.kind === 'paint') { paintAt(d.m, iuv, d.erase); uploadBrush(d.m.brush); requestRender(false); return; }
     if (d.kind === 'crop') { moveCropDrag(d, iuv); return; }
     if (d.kind === 'reNew' || d.kind === 'reMove') { redeyeMove(d, V, iuv, e); return; }
-    const g = d.m.geo;
-    if (d.kind === 'lin0') { g.x0 = iuv[0]; g.y0 = iuv[1]; }
-    if (d.kind === 'lin1') { g.x1 = iuv[0]; g.y1 = iuv[1]; }
-    if (d.kind === 'linmove') { const dx = iuv[0] - d.o[0], dy = iuv[1] - d.o[1]; g.x0 = d.g.x0 + dx; g.y0 = d.g.y0 + dy; g.x1 = d.g.x1 + dx; g.y1 = d.g.y1 + dy; }
-    if (d.kind === 'radmove') { const dx = iuv[0] - d.o[0], dy = iuv[1] - d.o[1]; g.cx = d.g.cx + dx; g.cy = d.g.cy + dy; }
-    if (d.kind === 'radsize') {
-      const V2 = viewInfo(), asp = V2.G.outW / V2.G.outH;
-      g.rx = Math.max(.01, Math.abs(iuv[0] - g.cx)); g.ry = Math.max(.01, Math.abs(iuv[1] - g.cy));
-      if (e.shiftKey) { g.ry = g.rx * asp; }
-    }
-    requestRender(false);
+    maskPointerMove(e, V, iuv);
   });
 
   const end = () => {
@@ -2198,11 +1855,10 @@ function thumbFromHalf(data, w, h) {
 
 function selectImage(i) {
   if (i < 0 || i >= A.imgs.length) return;
-  A.cur = i; A.selMask = -1; A.showMask = false; A.cropMode = false; A.cropDraft = null; A.redeyeMode = false; A.preview = null;
+  A.cur = i; A.selMask = -1; A.selComp = 0; A.showMask = false; A.cropMode = false; A.cropDraft = null; A.redeyeMode = false; A.preview = null;
   const rb = $('#redeyeBtn'); if (rb) rb.classList.remove('on');
   const cb = $('#cropBtn'); if (cb) cb.classList.remove('on');
   A.view = { zoom: 0, ox: .5, oy: .5, fit: true };
-  uploadAllBrushes();
   syncAll(); rebuildMasks(); buildStrip();
   $('#drop').hidden = true;
   if (typeof photoSelected === 'function') photoSelected(A.imgs[i]);
@@ -2211,6 +1867,7 @@ function selectImage(i) {
 
 /* ---------------- export ---------------- */
 function freeExport() {
+  if (typeof maskSetFree === 'function') maskSetFree('e');
   Object.keys(FBO).filter(k => k[0] === 'e').forEach(k => {
     const f = FBO[k]; if (f) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fb); delete FBO[k]; }
   });
@@ -2227,7 +1884,7 @@ async function renderThumb(im, longEdge) {
   const keep = A.cur;
   A.cur = idx;
   try {
-    uploadAllBrushes(); uploadLUT();
+    uploadLUT();
     const G = geom(im.s, im.w, im.h);
     const k = (longEdge || 220) / Math.max(G.outW, G.outH);
     const W = Math.max(1, Math.round(G.outW * k)), H = Math.max(1, Math.round(G.outH * k));
@@ -2242,7 +1899,7 @@ async function renderThumb(im, longEdge) {
     return new Promise(res => cv.toBlob(res, 'image/jpeg', .75));
   } finally {
     A.cur = keep;
-    if (A.cur >= 0) { uploadAllBrushes(); uploadLUT(); }
+    if (A.cur >= 0) { uploadLUT(); }
   }
 }
 
@@ -2334,7 +1991,7 @@ function exportDialog(all) {
     for (const i of targets) {
       const image = A.imgs[i];
       toast(`Exporting ${i + 1}/${targets.length} — ${image.name}`);
-      A.cur = i; uploadAllBrushes(); uploadLUT();
+      A.cur = i; uploadLUT();
       await new Promise(r => setTimeout(r, 16));
       try {
         const r = await renderFull(image, EXPORT);
@@ -2342,8 +1999,7 @@ function exportDialog(all) {
         download(r.blob, base + EXPORT.suffix + '.' + r.ext);
       } catch (e) { console.error(e); toast('Export failed for ' + image.name); }
     }
-    A.cur = keep; uploadAllBrushes();
-    toast(targets.length > 1 ? `Exported ${targets.length} photos` : 'Exported');
+    A.cur = keep; toast(targets.length > 1 ? `Exported ${targets.length} photos` : 'Exported');
     requestRender(false);
   };
 }
@@ -2399,7 +2055,7 @@ function wireKeys() {
     if (k === 'o') { A.showMask = !A.showMask; rebuildMasks(); requestRender(true); }
     if (e.key === '[' || e.key === ']') {
       const m = S().masks[A.selMask];
-      if (m && m.type === 'brush') { m.geo.size = clamp(m.geo.size * (e.key === '[' ? .8 : 1.25), 1, 60); rebuildMasks(); }
+      maskBrushResize(e.key === ']');
     }
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') selectImage(A.cur + 1);
     if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') selectImage(A.cur - 1);

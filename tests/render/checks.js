@@ -118,8 +118,48 @@
   check('A slider drag is one undo step', IM().hist.length - h0 === 1, `${IM().hist.length - h0} steps`);
   check('Tone sliders show -100..+100', row('Clarity').querySelector('.val').value === '+50', row('Clarity').querySelector('.val').value);
 
+  // masks (Phase 2): coverage from layers, combined by components
+  {
+    selectImage(A.imgs.indexOf(im)); await sleep(50);
+    const R = MASKMODEL;
+    const radial = (o) => Object.assign(R.newComp('radial'), { space: 'src' }, { p: Object.assign({ cx: .5, cy: .5, rx: .2, ry: .2 * W / H, ang: 0, feather: 10 }, o || {}) });
+    const ctr = [128, 96], edge = [20, 96];               // the frame's centre, and a point well outside the circle
+    const at = (px, q) => L(px, (q[1] * W + q[0]) * 4);
+    const plain = render();
+    let px = render({ masks: [R.newMask('m', [radial()], Object.assign(defMaskAdj(), { exposure: 2 }))] });
+    check('A radial mask brightens inside and leaves outside alone', at(px, ctr) > at(plain, ctr) + 20 && Math.abs(at(px, edge) - at(plain, edge)) < 2, `${at(plain, ctr).toFixed(0)} -> ${at(px, ctr).toFixed(0)}`);
+    const sub = R.newMask('m', [radial(), Object.assign(radial({ rx: .1, ry: .1 * W / H }), { op: 'sub' })], Object.assign(defMaskAdj(), { exposure: 2 }));
+    px = render({ masks: [sub] });
+    check('Subtracting a smaller circle leaves a hole in the middle', Math.abs(at(px, ctr) - at(plain, ctr)) < 3, `${at(plain, ctr).toFixed(0)} vs ${at(px, ctr).toFixed(0)}`);
+    const midp = [100, 96];                                // a midtone patch inside the circle: room to brighten
+    const half = R.newMask('m', [radial()], Object.assign(defMaskAdj(), { exposure: 1 })); half.amount = 50;
+    const full = render({ masks: [R.newMask('m', [radial()], Object.assign(defMaskAdj(), { exposure: 1 }))] });
+    px = render({ masks: [half] });
+    check('Amount 50 sits between none and full', at(px, midp) > at(plain, midp) + 5 && at(px, midp) < at(full, midp) - 5, `none ${at(plain, midp).toFixed(0)}, half ${at(px, midp).toFixed(0)}, full ${at(full, midp).toFixed(0)}`);
+    const hidden = R.newMask('m', [radial()], Object.assign(defMaskAdj(), { exposure: 2 })); hidden.visible = false;
+    px = render({ masks: [hidden] });
+    check('A hidden mask does nothing', Math.abs(at(px, ctr) - at(plain, ctr)) < 2);
+    // a reference: mask B = everything minus mask A
+    const a = R.newMask('a', [radial()], defMaskAdj()); a.helper = true;
+    const b = R.newMask('b', [R.newComp('linear', 'add', { x0: 0, y0: -1, x1: 0, y1: -0.5 }), R.newComp('ref', 'sub', { mask: a.id })], Object.assign(defMaskAdj(), { exposure: -2 }));
+    b.comps[0].space = 'src';
+    px = render({ masks: [a, b] });
+    check('Another mask can be subtracted (sky minus subject)', Math.abs(at(px, ctr) - at(plain, ctr)) < 3 && at(px, edge) < at(plain, edge) - 3);
+    // adjustments alone never redraw a mask's layer
+    const one = R.newMask('m', [radial()], Object.assign(defMaskAdj(), { exposure: 1 }));
+    im.s = Object.assign(defaults(), { masks: [one] }); uploadLUT();
+    develop(im, W, H, [1, 1], [.5, .5], false, 'z');
+    one.adj.exposure = 1.5; one.amount = 60;
+    develop(im, W, H, [1, 1], [.5, .5], false, 'z');
+    check('Changing a mask\'s adjustments or Amount does not redraw its layer', MGPU.lastRedrawn === false);
+    one.comps[0].p.rx = .3;
+    develop(im, W, H, [1, 1], [.5, .5], false, 'z');
+    check('Changing its shape does', MGPU.lastRedrawn === true);
+    im.s = defaults();
+  }
+
   // schema
-  check('Old settings are migrated on the way in', SCHEMA.migrateSettings({ exposure: 1 }).v === 2);
+  check('Old settings are migrated on the way in', SCHEMA.migrateSettings({ exposure: 1 }).v === 3);
   check('No WebGL errors', gl.getError() === 0);
   return { results, errors };
 })()
