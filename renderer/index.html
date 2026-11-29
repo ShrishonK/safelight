@@ -1415,6 +1415,28 @@
       margin: 4px 0
     }
 
+    /* AI masks */
+    .chip.ai { border-style: dashed }
+    .aistatus { display: none; color: var(--accent, #e9a23b) }
+    .aistatus.on { display: block }
+    #stage.aipick, #stage.aipick canvas { cursor: crosshair }
+    .aipick { display: none; border: 1px solid rgba(255, 255, 255, .12); border-radius: 6px; padding: 8px; margin: 6px 0 }
+    .aipick.on { display: block }
+    .aipick .aiph { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px }
+    .aipick .aiph .x { cursor: pointer; opacity: .7 }
+    .aipick .aipb { max-height: 320px; overflow: auto }
+    .aipick .aipr { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 0; cursor: pointer }
+    .aipick .aipr.off { opacity: .4; cursor: default }
+    .aipick .aipr .pc { margin-left: auto; opacity: .6; font-size: 11px }
+    .aipick .aipp { padding: 4px 0; border-top: 1px solid rgba(255, 255, 255, .06) }
+    .aipick .aipt { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px }
+    .aipick .aipt img { width: 40px; height: 40px; object-fit: cover; border-radius: 4px }
+    .aipick .aipt .pc { opacity: .6; font-size: 11px }
+    .aipick .aipg { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px }
+    .aipick .aipf { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px }
+    .aipick .aipf .sp { flex: 1 }
+    .msel { margin: 2px 4px 2px 0 }
+
     /* white balance eyedropper */
     #stage.picking, #stage.picking canvas {
       cursor: crosshair
@@ -1753,6 +1775,7 @@
   <script src="maskui.js"></script>
   <script src="brushgpu.js"></script>
   <script src="masktools.js"></script>
+  <script src="aigpu.js"></script>
   <script src="presetimport.js"></script>
   <script src="native.js"></script>
   <script src="loader.js"></script>
@@ -1761,7 +1784,7 @@
   <script src="folder.js"></script>
   <script src="cull.js"></script>
   <script src="exif.js"></script>
-  <script src="subject.js"></script>
+  <script src="aimasks.js"></script>
   <script src="denoisecore.js"></script>
   <script src="gpuhost.js"></script>
   <script src="batchdenoise.js"></script>

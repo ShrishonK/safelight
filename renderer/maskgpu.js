@@ -26,7 +26,7 @@ uniform sampler2DArray uMasks;
 uniform vec2 uSrcSize, uOutSize, uCenter, uVS, uVO, uPX;
 uniform mat2 uM;
 uniform float uSrcLinear, uInv, uRefAmt, uScale;
-uniform int uTool, uOp, uFirst, uSpace, uRefLayer, uRefFrom;
+uniform int uTool, uOp, uFirst, uSpace, uRefLayer, uRefFrom, uDepthRT;
 uniform vec4 uP0, uP1, uP2;
 uniform vec3 uSamp[5]; uniform int uSampN;
 in vec2 v; out vec4 o;
@@ -81,9 +81,10 @@ float cover(vec2 iuv, vec2 suv){
   }
   if(uTool==5) return texture(uBitmap, P).a;      // painted / AI bitmap
   if(uTool==6) return texture(uMasks, vec3(v, float(uRefLayer))).r*uRefAmt;   // another mask
-  if(uTool==7) return texture(uRT, v).r;          // vector brush, drawn into a render target
+  if(uTool==7) return texture(uRT, v).r;          // vector brush or AI map, drawn into a render target
   if(uTool==8){                                   // depth range (1 = near)
-    float dp = 1. - texture(uBitmap, P).r;        // the map is bright near; the range runs near (0) to far (1)
+    // the map is bright near; the range runs near (0) to far (1). Refined (aigpu.js) when it can be.
+    float dp = 1. - (uDepthRT==1 ? texture(uRT, v).r : texture(uBitmap, P).r);
     float f = max(uP0.z, 0.004);
     return smoothstep(uP0.x-f, uP0.x+f, dp)*(1.-smoothstep(uP0.y-f, uP0.y+f, dp));
   }
@@ -270,10 +271,16 @@ function renderMasks(im, s, vw, vh, VS_, VO_, G, P, baseTex, srcTex) {
           scale = c0.p.useAmount ? (r.amount === undefined ? 100 : r.amount) / 100 : 1;
         }
       }
-      const tid = TOOL_ID[c.tool] || 0;
-      // a vector brush is drawn first, into its own target (brushgpu.js)
-      let rt = null;
+      let tid = TOOL_ID[c.tool] || 0;
+      // a vector brush or an AI map is drawn first, into its own target (brushgpu.js, aigpu.js)
+      let rt = null, depthRT = 0;
       if (c.tool === 'brush' && typeof renderBrushComp === 'function') rt = renderBrushComp(im, c, vw, vh, VS_, VO_, G, P, srcTex || im.tex);
+      const isAI = c.tool.startsWith('ai.');
+      if ((isAI || c.tool === 'depth') && typeof renderAIComp === 'function' && AIGPU.ok) {
+        rt = renderAIComp(im, c, vw, vh, VS_, VO_, G, P, srcTex || im.tex);
+        if (c.tool === 'depth') depthRT = rt ? 1 : 0;
+      }
+      if (isAI) tid = 7;                               // no map yet reads as nothing selected
       const uu = use(MGPU.prog.comp);
       bindTarget(acc[1 - src]);
       gl.uniform1i(uu.uAcc, tex(0, acc[src].tex));
@@ -282,6 +289,7 @@ function renderMasks(im, s, vw, vh, VS_, VO_, G, P, baseTex, srcTex) {
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D_ARRAY, set.tex); gl.uniform1i(uu.uMasks, 4);
       gl.uniform1i(uu.uRT, tex(5, rt || emptyTex()));
       gl.uniform1i(uu.uTool, tid);
+      gl.uniform1i(uu.uDepthRT, depthRT);
       gl.uniform1i(uu.uOp, OP_ID[c.op] || 0);
       gl.uniform1i(uu.uFirst, first ? 1 : 0);
       gl.uniform1i(uu.uSpace, c.space === 'frame' ? 0 : 1);

@@ -15,6 +15,7 @@
 
 const MASKUI = { menu: null };
 const TOOL_LABEL = t => (MASKMODEL.TOOLS[t] || { label: t }).label;
+const COMP_LABEL = c => (c.p && c.p.label) || TOOL_LABEL(c.tool === 'bitmap' ? 'brush' : c.tool);
 const OP_SIGN = { add: '+', sub: '−', inter: '∩' };
 const OP_WORD = { add: 'Add', sub: 'Subtract', inter: 'Intersect' };
 
@@ -105,7 +106,8 @@ function morphBitmap(c, mode) {
 }
 
 /* ---------- creating ---------- */
-const CREATE_TOOLS = [['brush', 'Brush'], ['linear', 'Linear'], ['radial', 'Radial'], ['color', 'Color range'], ['lum', 'Luminance'], ['depth', 'Depth range'], ['subject', 'Subject']];
+const CREATE_TOOLS = [['brush', 'Brush'], ['linear', 'Linear'], ['radial', 'Radial'], ['color', 'Color range'], ['lum', 'Luminance'], ['depth', 'Depth range'],
+  ['ai.subject', 'Subject'], ['ai.sky', 'Sky'], ['ai.background', 'Background'], ['ai.object', 'Object…'], ['ai.person', 'People…'], ['ai.landscape', 'Landscape…']];
 
 function makeComp(tool, op) {
   const im = IM();
@@ -135,7 +137,7 @@ function makeComp(tool, op) {
 
 function addMask(tool) {
   if (A.cur < 0) { toast('Open a photo first'); return; }
-  if (tool === 'subject') { selectSubject(); return; }
+  if (tool === 'subject' || tool.startsWith('ai.')) { aiCreate(tool === 'subject' ? 'ai.subject' : tool); return; }
   const s = S();
   if (s.masks.length >= MAXM) { toast(MAXM + ' masks max per photo'); return; }
   const c = makeComp(tool, 'add');
@@ -149,7 +151,7 @@ function addComp(op, tool, refId) {
   const m = selMask(); if (!m) return;
   let c;
   if (tool === 'ref') c = MASKMODEL.newComp('ref', op, { mask: refId });
-  else if (tool === 'subject') { selectSubject(op); return; }
+  else if (tool === 'subject' || tool.startsWith('ai.')) { aiCreate(tool === 'subject' ? 'ai.subject' : tool, op); return; }
   else c = makeComp(tool, op);
   m.comps.push(c);
   A.selComp = m.comps.length - 1; A.showMask = true;
@@ -161,6 +163,7 @@ function duplicateMask(i) {
   if (!src) return;
   if (s.masks.length >= MAXM) { toast(MAXM + ' masks max'); return; }
   const copy = MASKMODEL.duplicateMask(src, old => {
+    if (/^ai:|^depth$/.test(old)) return old;          // analysis maps are shared, never painted
     const nk = bitmapKey(), from = im.bitmaps && im.bitmaps[old];
     if (from) {
       const to = ensureBitmap(im, nk, from.space, from.canvas.width, from.canvas.height);
@@ -238,7 +241,7 @@ function rebuildMasks() {
   const cl = document.createElement('div'); cl.className = 'mlist comps'; host.append(cl);
   m.comps.forEach((c, k) => {
     const r = document.createElement('div'); r.className = 'mitem crow' + (k === A.selComp ? ' sel' : '');
-    let label = TOOL_LABEL(c.tool === 'bitmap' ? 'brush' : c.tool);
+    let label = COMP_LABEL(c);
     if (c.tool === 'ref') { const o = ms.find(x => x.id === c.p.mask); label = o ? 'Mask: ' + o.name : 'Missing mask'; }
     r.innerHTML = `<span class="op op-${c.op}" title="${OP_WORD[c.op]} — click to change">${OP_SIGN[c.op]}</span><span class="nm"></span>` +
       `<span class="ic inv${c.invert ? ' on' : ''}" title="Invert this component">⊘</span><span class="x" title="Remove">×</span>`;
@@ -422,9 +425,10 @@ function drawMaskOverlay(g, V) {
 
 /* returns true when the press belongs to the mask tools */
 function maskPointerDown(e, V, f) {
+  if (typeof aiPointerDown === 'function' && aiPointerDown(e, V, f)) return true;   // picking a new object
   const m = selMask(), c = selComp();
   if (!m || !c || e.button !== 0) return false;
-  if (e.shiftKey && !['radial', 'color'].includes(c.tool)) return false;   // Shift-drag pans
+  if (e.shiftKey && !['radial', 'color', 'ai.object'].includes(c.tool)) return false;   // Shift-drag pans
   const im = IM(), G = V.G || geom(im.s, im.w, im.h);
   if (typeof maskPointerDownMore === 'function' && maskPointerDownMore(e, V, f, m, c)) return true;
   if (c.tool === 'bitmap') {
