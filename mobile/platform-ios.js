@@ -177,9 +177,11 @@
   }
   let storeTimer = 0;
   function writeStore() {
-    try { localStorage.setItem('safelight.store', JSON.stringify(store)); } catch { }
+    // the settings as they are now, not as they are when the timer fires
+    const text = JSON.stringify(store);
+    try { localStorage.setItem('safelight.store', text); } catch { }
     clearTimeout(storeTimer);
-    storeTimer = setTimeout(() => FS.putText('store.json', JSON.stringify(store)).catch(e => console.warn('settings not saved', e)), 300);
+    storeTimer = setTimeout(() => FS.putText('store.json', text).catch(e => console.warn('settings not saved', e)), 300);
   }
 
   const menuCbs = [], openCbs = [];
@@ -207,8 +209,13 @@
       return bytes ? { path: p, name: nameOf(p), bytes } : null;
     }))).filter(Boolean),
 
-    // a still photo needs no separate preview; raws open half-size first
-    previewGet: async () => null,
+    // a still photo needs no separate preview. A raw does: iOS's own decoder
+    // (ImageIO, through the web view) shows it at once while ours develops it properly
+    previewGet: async p => {
+      if (!RAW.test(nameOf(p))) return null;
+      const bytes = await FS.get('photos/' + keyOf(p));
+      return bytes ? { bytes, orientation: 1 } : null;
+    },
     thumbGet: async p => { const b = await FS.get('thumbs/' + keyOf(p) + '.jpg'); return b ? { bytes: b, cached: true } : null; },
     thumbPut: async (p, bytes) => { await FS.put('thumbs/' + keyOf(p) + '.jpg', bytes).catch(() => { }); return true; },
 
@@ -301,8 +308,9 @@
     await N_.editsSet(r.path, { settings: { exposure: 1 } });
     const ed = await N_.editsGet([r.path]);
     check('Edits are saved and read back', ed[r.path] && ed[r.path].settings.exposure === 1);
-    await N_.storeSet({ selftest: 42 }); store = null;
-    await new Promise(res => setTimeout(res, 500));
+    await N_.storeSet({ selftest: 42 });
+    await new Promise(res => setTimeout(res, 800));   // past the write's debounce
+    store = null;
     check('Settings survive a reload', (await N_.storeGet()).selftest === 42);
     await N_.removeFromLibrary(r.path);
     check('A photo can be removed from the library', !(await N_.scanFolder(LIB)).files.some(x => x.path === r.path));

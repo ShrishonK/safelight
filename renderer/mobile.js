@@ -160,13 +160,13 @@ function mobToolbar() {
 function mobSectionBar() {
   const insp = document.getElementById('insp');
   const bar = document.createElement('div'); bar.id = 'mobSecs';
-  const want = ['Presets', 'Basic', 'Masks', 'Curve', 'HSL', 'Color grading', 'Detail', 'Effects', 'Crop & rotate'];
+  const want = [['Presets', 'Presets'], ['Basic', 'Basic'], ['Masks', 'Masks'], ['Curve', 'Tone curve'], ['HSL', 'Color mixer'], ['Grading', 'Color grading'], ['Detail', 'Detail'], ['Effects', 'Effects'], ['Crop', 'Crop & rotate'], ['Red eye', 'Red eye']];
   const secs = [...insp.querySelectorAll('.sect')];
   const titleOf = s => { const h = s.querySelector('h3'); return h ? h.firstChild && h.firstChild.nodeType === 3 ? h.firstChild.textContent.trim() : h.textContent.trim() : ''; };
-  for (const name of want) {
+  for (const [label, name] of want) {
     const s = secs.find(x => titleOf(x).toLowerCase().startsWith(name.toLowerCase()));
     if (!s) continue;
-    const c = document.createElement('div'); c.className = 'chip'; c.textContent = name;
+    const c = document.createElement('div'); c.className = 'chip'; c.textContent = label;
     c.onclick = () => {
       s.classList.remove('closed');
       insp.scrollTo({ top: s.offsetTop - bar.offsetHeight - 4, behavior: 'smooth' });
@@ -174,6 +174,8 @@ function mobSectionBar() {
     bar.append(c);
   }
   insp.prepend(bar);
+  // on a phone the screen is the photo: the readouts start folded
+  for (const x of secs) if (/^(capture|scope)/i.test(titleOf(x))) x.classList.add('closed');
 }
 
 /* ---------- boot ---------- */

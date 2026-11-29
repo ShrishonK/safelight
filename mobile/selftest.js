@@ -11,9 +11,10 @@
   const T0 = performance.now();
   const report = { started: new Date().toISOString(), stage: 'boot', env: {}, stages: {}, results: [], errors: [], done: false };
   addEventListener('error', e => report.errors.push(String(e.message || e.error) + ' @' + (e.filename || '') + ':' + (e.lineno || '')));
-  addEventListener('unhandledrejection', e => report.errors.push('unhandled: ' + String(e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+  addEventListener('unhandledrejection', e => report.errors.push('unhandled: ' + (e.reason && (e.reason.stack || e.reason.message) || JSON.stringify(e.reason))));
+  const str = x => { if (x && x.stack) return x.stack; if (x && typeof x === 'object') { try { return JSON.stringify(x); } catch { } } return String(x); };
   const ce = console.error;
-  console.error = (...a) => { report.errors.push(a.map(x => x && x.stack ? x.stack : String(x)).join(' ').slice(0, 400)); ce(...a); };
+  console.error = (...a) => { report.errors.push(a.map(str).join(' ').slice(0, 400)); ce(...a); };
 
   async function save() {
     report.ms = Math.round(performance.now() - T0);
@@ -61,7 +62,22 @@
     });
     await stage('bridge', async () => { if (typeof bridgeSelfTest === 'function') await bridgeSelfTest(check); });
     await stage('render', () => runScript('selftest/checks.js'));
-    await stage('export', async () => { if (typeof exportSelfTest === 'function') await exportSelfTest(check); });
+    await stage('export', async () => {
+      // the phone's export path: tiles, then a JPEG, for a 12 MP frame
+      const W = 4032, H = 3024, h = new Uint16Array(W * H * 4), one = toHalf(1);
+      for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        const q = (y * W + x) * 4, g = 0.05 + 0.5 * (x / W) * (y / H);
+        h[q] = toHalf(g); h[q + 1] = toHalf(g * 0.95); h[q + 2] = toHalf(g * 0.9); h[q + 3] = one;
+      }
+      const im = imageFromLinear('export-12mp', W, H, h, {});
+      A.imgs.push(im); selectImage(A.imgs.length - 1); await sleep(200);
+      im.s.clarity = 0.4; im.s.dehaze = 0.2;
+      const t = performance.now();
+      const r = await renderFull(im, { format: 'jpeg', quality: 90, longEdge: 0 });
+      const ms = Math.round(performance.now() - t);
+      check('A 12 MP photo exports at full size on the phone', r && r.blob && r.blob.size > 100000 && r.w === W && r.h === H, `${r && r.w}x${r && r.h}, ${r && Math.round(r.blob.size / 1024)} KB in ${ms} ms`);
+      A.imgs.splice(A.imgs.indexOf(im), 1);
+    });
     await stage('ai', () => runScript('selftest/aichecks.js', `const FIXTURES = ${JSON.stringify(new URL('selftest/fixtures/', location.href).href)};\n`));
     // leave something worth looking at for the screenshot
     await stage('screen', async () => {

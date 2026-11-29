@@ -51,15 +51,19 @@ jobs:
 
       - name: Run the self-test in the Simulator
         run: |
+          xcrun simctl list runtimes
           DEV=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)['devices']
-          ios=[(k,v) for k,v in d.items() if 'iOS' in k]
-          ios.sort(key=lambda kv: [int(x) for x in kv[0].split('iOS-')[-1].split('-')])
-          for k,v in reversed(ios):
+          import json,sys,re
+          best=None
+          for k,v in json.load(sys.stdin)['devices'].items():
+              m=re.search(r'iOS-(\d+)-(\d+)',k)
+              if not m: continue
+              ver=(int(m.group(1)),int(m.group(2)))
               for x in v:
-                  if 'iPhone' in x['name'] and 'Pro' in x['name'] and 'Max' not in x['name']:
-                      print(x['udid']); raise SystemExit
+                  if not x['name'].startswith('iPhone'): continue
+                  rank=(ver, 'Pro' in x['name'] and 'Max' not in x['name'])
+                  if best is None or rank>best[0]: best=(rank,x['udid'])
+          print(best[1])
           ")
           echo "device: $DEV"; xcrun simctl list devices | grep "$DEV"
           xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
@@ -77,6 +81,8 @@ jobs:
             if [ $i -eq 30 ]; then xcrun simctl io "$DEV" screenshot ../out/early.png || true; fi
           done
           xcrun simctl io "$DEV" screenshot ../out/screen.png || true
+          # a small copy in the log, for reading without downloading the artifact
+          if [ -f ../out/screen.png ]; then sips -Z 700 -s format jpeg -s formatOptions 70 ../out/screen.png --out /tmp/small.jpg >/dev/null && { echo "SCREENSHOT-BEGIN"; base64 -i /tmp/small.jpg | fold -w 1000; echo "SCREENSHOT-END"; }; fi
           cp "$DOCS/selftest.json" ../out/ 2>/dev/null || echo '{"done":false,"stage":"no report"}' > ../out/selftest.json
           python3 - <<'PY'
           import json
