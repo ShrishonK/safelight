@@ -1392,6 +1392,29 @@
       font-size: 12px
     }
 
+    .swatches {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin: 4px 0 2px
+    }
+
+    .swatches .sw {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, .25);
+      cursor: pointer
+    }
+
+    .rangebar canvas {
+      width: 100%;
+      height: 34px;
+      cursor: ew-resize;
+      display: block;
+      margin: 4px 0
+    }
+
     /* white balance eyedropper */
     #stage.picking, #stage.picking canvas {
       cursor: crosshair
@@ -1728,6 +1751,8 @@
   <script src="wb.js"></script>
   <script src="maskgpu.js"></script>
   <script src="maskui.js"></script>
+  <script src="brushgpu.js"></script>
+  <script src="masktools.js"></script>
   <script src="presetimport.js"></script>
   <script src="native.js"></script>
   <script src="loader.js"></script>

@@ -913,6 +913,7 @@ function initGL() {
   PROG.show = compile(VS_FLIP, FS_SHOW);
   if (typeof toneInit === 'function') toneInit();
   if (typeof maskGpuInit === 'function') maskGpuInit();
+  if (typeof brushInit === 'function') brushInit();
   LUTTEX = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, LUTTEX);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -1286,7 +1287,7 @@ function buildPanels() {
   mkSection(P, 'Masks', true, (b, sect, h) => {
     const bd = document.createElement('span'); bd.className = 'badge'; bd.id = 'maskBadge'; h.append(bd);
     const add = document.createElement('div'); add.className = 'grp';
-    [['linear', 'Linear'], ['radial', 'Radial'], ['brush', 'Brush'], ['lum', 'Luminance'], ['color', 'Color']].forEach(([t, n]) => {
+    [['brush', 'Brush'], ['linear', 'Linear'], ['radial', 'Radial'], ['color', 'Color'], ['lum', 'Luminance'], ['depth', 'Depth']].forEach(([t, n]) => {
       const c = document.createElement('div'); c.className = 'chip'; c.textContent = '+ ' + n;
       c.onclick = () => addMask(t); add.append(c);
     });
@@ -1529,6 +1530,7 @@ function wireStage() {
   });
 
   const end = () => {
+    if (typeof brushPointerUp === 'function') brushPointerUp();   // the stroke is whole before it's committed
     const d = A.drag;
     if (d && d.kind === 'reNew' && !d.found && !d.sizing) {
       const list = S().redeye, i = list.indexOf(d.sp);

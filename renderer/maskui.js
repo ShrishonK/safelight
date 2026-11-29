@@ -105,7 +105,7 @@ function morphBitmap(c, mode) {
 }
 
 /* ---------- creating ---------- */
-const CREATE_TOOLS = [['brush', 'Brush'], ['linear', 'Linear'], ['radial', 'Radial'], ['color', 'Color range'], ['lum', 'Luminance'], ['subject', 'Subject']];
+const CREATE_TOOLS = [['brush', 'Brush'], ['linear', 'Linear'], ['radial', 'Radial'], ['color', 'Color range'], ['lum', 'Luminance'], ['depth', 'Depth range'], ['subject', 'Subject']];
 
 function makeComp(tool, op) {
   const im = IM();
@@ -117,6 +117,7 @@ function makeComp(tool, op) {
     return c;
   }
   const c = MASKMODEL.newComp(tool, op);
+  if (tool === 'color' || tool === 'lum' || tool === 'depth') MT.sampling = true;
   if (tool === 'linear' || tool === 'radial') {
     // placed in the middle of what you see, in the photo's coordinates
     const G = geom(im.s, im.w, im.h);
@@ -327,15 +328,21 @@ function buildCompControls(host, m, c) {
     sl(host, 'ang', 'Rotation', -180, 180, 1, 0, 'int', P_, 'mask');
     host.insertAdjacentHTML('beforeend', '<div class="hint">Drag the centre to move, drag elsewhere to size (Shift for a circle). Use ⊘ to affect the outside instead.</div>');
   } else if (c.tool === 'linear') {
-    host.insertAdjacentHTML('beforeend', '<div class="hint">Drag the two handles; the effect is full at the first and gone by the second.</div>');
+    host.insertAdjacentHTML('beforeend', '<div class="hint">Drag the two handles: the effect starts at the first and is full from the second on. Drag between them to move both.</div>');
   } else if (c.tool === 'lum') {
-    sl(host, 'lo', 'Range start', 0, 1, .005, 0, 'f2', P_, 'mask');
-    sl(host, 'hi', 'Range end', 0, 1, .005, .35, 'f2', P_, 'mask');
-    sl(host, 'feather', 'Falloff', .005, .4, .005, .12, 'f2', P_, 'mask');
+    if (typeof buildLumRange === 'function') buildLumRange(host, m, c);
+    else {
+      sl(host, 'lo', 'Range start', 0, 1, .005, 0, 'f2', P_, 'mask');
+      sl(host, 'hi', 'Range end', 0, 1, .005, .35, 'f2', P_, 'mask');
+      sl(host, 'feather', 'Falloff', .005, .4, .005, .12, 'f2', P_, 'mask');
+    }
   } else if (c.tool === 'color') {
-    sl(host, 'hue', 'Target hue', 0, 360, 1, 210, 'int', P_, 'mask');
-    sl(host, 'tol', 'Hue range', 5, 120, 1, 30, 'int', P_, 'mask');
-    sl(host, 'satMin', 'Min saturation', 0, .5, .005, .08, 'f2', P_, 'mask');
+    if (typeof buildColorRange === 'function') buildColorRange(host, m, c);
+    else {
+      sl(host, 'hue', 'Target hue', 0, 360, 1, 210, 'int', P_, 'mask');
+      sl(host, 'tol', 'Hue range', 5, 120, 1, 30, 'int', P_, 'mask');
+      sl(host, 'satMin', 'Min saturation', 0, .5, .005, .08, 'f2', P_, 'mask');
+    }
   } else if (c.tool === 'bitmap') {
     sl(host, 'size', 'Brush size', 1, 60, .5, 12, 'f2', P_, 'mask');
     sl(host, 'soft', 'Feather', 0, 100, 1, 60, 'int', P_, 'mask');
@@ -416,7 +423,8 @@ function drawMaskOverlay(g, V) {
 /* returns true when the press belongs to the mask tools */
 function maskPointerDown(e, V, f) {
   const m = selMask(), c = selComp();
-  if (!m || !c || e.shiftKey && c.tool !== 'radial' || e.button !== 0) return false;
+  if (!m || !c || e.button !== 0) return false;
+  if (e.shiftKey && !['radial', 'color'].includes(c.tool)) return false;   // Shift-drag pans
   const im = IM(), G = V.G || geom(im.s, im.w, im.h);
   if (typeof maskPointerDownMore === 'function' && maskPointerDownMore(e, V, f, m, c)) return true;
   if (c.tool === 'bitmap') {
@@ -461,8 +469,8 @@ function maskPointerMove(e, V, f) {
 /* [ and ] size the brush */
 function maskBrushResize(bigger) {
   const c = selComp(); if (!c || (c.tool !== 'bitmap' && c.tool !== 'brush')) return false;
-  const k = c.tool === 'brush' ? 'size' : 'size';
-  c.p[k] = clamp((c.p[k] || 12) * (bigger ? 1.25 : .8), .5, 60);
+  const o = c.tool === 'brush' ? (c.p.brush = c.p.brush || { size: 10 }) : c.p;
+  o.size = clamp((o.size || 12) * (bigger ? 1.25 : .8), .3, 60);
   rebuildMasks(); drawOverlay();
   return true;
 }

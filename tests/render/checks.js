@@ -158,6 +158,57 @@
     im.s = defaults();
   }
 
+  // manual mask tools (Phase 3), on a red | blue frame
+  {
+    const W3 = 200, H3 = 100, h3 = new Uint16Array(W3 * H3 * 4);
+    for (let y = 0; y < H3; y++) for (let x = 0; x < W3; x++) {
+      const q = (y * W3 + x) * 4, c = x < 100 ? [0.25, 0.03, 0.02] : [0.35, 0.55, 0.85];
+      h3[q] = toHalf(c[0]); h3[q + 1] = toHalf(c[1]); h3[q + 2] = toHalf(c[2]); h3[q + 3] = ONE;
+    }
+    const im3 = imageFromLinear('p3-frame', W3, H3, h3, {});
+    A.imgs.push(im3); selectImage(A.imgs.length - 1); await sleep(150);
+    const cov = (fx, fy) => { renderNow(true); const V = viewInfo(); return readMaskAt('', 0, V.vw * ((fx - V.VO[0]) / V.VS[0] + .5), V.vh * ((fy - V.VO[1]) / V.VS[1] + .5)); };
+    const stroke = (c, x0, x1, step) => { brushBegin(c, [x0, .5]); for (let x = x0; x <= x1; x += step) brushTo([x, .5]); brushEnd(); };
+    addMask('brush'); let c = selComp();
+    c.p.brush = { size: 8, feather: 30, flow: 100, density: 100 };
+    stroke(c, .3, .7, .02);
+    check('A brush stroke paints where it goes and nowhere else', cov(.5, .5) > .95 && cov(.5, .1) < .05);
+    check('Strokes are stored as data, not pixels', c.p.strokes.length === 1 && typeof c.p.strokes[0].d === 'string');
+    c.p.strokes = []; c.p.brush.density = 40; stroke(c, .3, .7, .01);
+    check('Density caps how far a stroke builds up', Math.abs(cov(.5, .5) - .4) < .05, cov(.5, .5).toFixed(2));
+    c.p.strokes = []; c.p.brush = { size: 8, feather: 30, flow: 30, density: 100 };
+    brushBegin(c, [.5, .5]); brushEnd(); const one = cov(.5, .5);
+    stroke(c, .45, .55, .002);
+    check('Flow builds up with overlapping dabs', Math.abs(one - .3) < .05 && cov(.5, .5) > .85, `${one.toFixed(2)} -> ${cov(.5, .5).toFixed(2)}`);
+    c.p.brush = { size: 4, feather: 10, flow: 100, density: 100, erase: true };
+    brushBegin(c, [.5, .5]); brushEnd();
+    check('The eraser removes paint', cov(.5, .5) < .05);
+    const n0 = c.p.strokes.length; renderNow(true); await sleep(50); undo(-1);
+    check('Undo takes back one whole stroke', selComp().p.strokes.length === n0 - 1);
+    S().masks = []; addMask('brush'); c = selComp();
+    c.p.brush = { size: 20, feather: 20, flow: 100, density: 100, auto: true };
+    brushBegin(c, [.42, .5]); brushTo([.45, .5]); brushEnd();
+    check('Auto Mask stops at an edge', cov(.47, .5) > .9 && cov(.53, .5) < .1, `${cov(.47, .5).toFixed(2)} / ${cov(.53, .5).toFixed(2)}`);
+    S().masks = []; addMask('color'); c = selComp();
+    colorSample(c, [.75, .5], 'set');
+    check('A colour sample selects that colour only', cov(.8, .5) > .9 && cov(.2, .5) < .1);
+    colorSample(c, [.25, .5], 'add');
+    check('Shift-click adds a second colour', c.p.samples.length === 2 && cov(.2, .5) > .9);
+    colorSample(c, [.76, .5], 'remove');
+    check('Alt-click removes the nearest sample', c.p.samples.length === 1 && cov(.8, .5) < .1);
+    S().masks = []; addMask('lum'); c = selComp();
+    maskPointerDownMore({ altKey: false, shiftKey: false }, viewInfo(), [.8, .5], selMask(), c); A.drag = null;
+    check('Clicking with Luminance Range centres the range on that tone', cov(.8, .5) > .9 && cov(.2, .5) < .1, `${c.p.lo}-${c.p.hi}`);
+    S().masks = [];
+    const b = ensureBitmap(im3, 'depth', 'src', 200, 100);
+    const gr = b.ctx.createLinearGradient(0, 0, 200, 0); gr.addColorStop(0, '#fff'); gr.addColorStop(1, '#000');
+    b.ctx.fillStyle = gr; b.ctx.fillRect(0, 0, 200, 100); touchBitmap(im3, 'depth');
+    addMask('depth'); c = selComp(); c.p.lo = 0; c.p.hi = .3;
+    check('Depth Range picks the near part of a depth map', cov(.1, .5) > .9 && cov(.9, .5) < .1);
+    S().masks = [];
+    selectImage(A.imgs.indexOf(im)); await sleep(50);
+  }
+
   // schema
   check('Old settings are migrated on the way in', SCHEMA.migrateSettings({ exposure: 1 }).v === 3);
   check('No WebGL errors', gl.getError() === 0);
