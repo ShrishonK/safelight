@@ -83,7 +83,7 @@ float cover(vec2 iuv, vec2 suv){
   if(uTool==6) return texture(uMasks, vec3(v, float(uRefLayer))).r*uRefAmt;   // another mask
   if(uTool==7) return texture(uRT, v).r;          // vector brush, drawn into a render target
   if(uTool==8){                                   // depth range (1 = near)
-    float dp = texture(uBitmap, P).r;
+    float dp = 1. - texture(uBitmap, P).r;        // the map is bright near; the range runs near (0) to far (1)
     float f = max(uP0.z, 0.004);
     return smoothstep(uP0.x-f, uP0.x+f, dp)*(1.-smoothstep(uP0.y-f, uP0.y+f, dp));
   }

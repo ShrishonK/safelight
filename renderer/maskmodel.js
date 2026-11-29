@@ -43,7 +43,7 @@
     bitmap: { label: 'Painted', p: () => ({ key: '' }) },
     lum: { label: 'Luminance range', p: () => ({ lo: 0, hi: .35, feather: .12 }) },
     color: { label: 'Color range', p: () => ({ hue: 210, tol: 30, satMin: .08, samples: [], refine: 50 }) },
-    depth: { label: 'Depth range', p: () => ({ lo: 0, hi: .4, feather: .1 }) },
+    depth: { label: 'Depth range', p: () => ({ lo: 0, hi: .4, feather: .1, key: 'depth' }) },
     ref: { label: 'Another mask', p: () => ({ mask: '' }) },
     'ai.subject': { label: 'Subject', p: () => ({ key: '' }) },
     'ai.background': { label: 'Background', p: () => ({ key: '' }) },

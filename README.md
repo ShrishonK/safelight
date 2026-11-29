@@ -150,6 +150,14 @@ renamed, hidden, duplicated, reordered and shown as a coloured overlay (**O**); 
 stay put when you re-crop; each is rendered once into its own layer, so moving its sliders costs
 no more than a global slider.
 
+**Brush** strokes are stored as strokes, not pixels, so they're sharp at any size and cost almost
+nothing on disk: **Size**, **Feather**, **Flow** (how much each dab adds) and **Density** (the most a
+stroke can build up to); **Eraser** or Alt to remove, **Auto Mask** to stop at edges, `[` `]` to
+resize. **Colour Range**: click a colour, Shift-click to add up to five, Alt-click to remove one, or
+drag a box to sample an area; **Refine** tightens it. **Luminance Range** and **Depth Range** have a
+range bar with falloff handles — click the photo to centre the range on that tone or distance —
+and **Show luminance/depth map** to see what they're reading.
+
 **Neural denoise on one photo** — **Neural denoise…** in Detail denoises the photo on screen the same
 way Denoise all does, in the background: the denoised file (`.fedr`) takes the photo's place in its
 folder with your edits still live on top, and the original (raw or JPEG) moves into **Originals**,
@@ -230,6 +238,8 @@ renderer/wb.js            white balance: As Shot, Auto, eyedropper
 renderer/maskmodel.js     masks as data: components, migration from 1.x masks, render order
 renderer/maskgpu.js       masks into texture layers (one pass per component)
 renderer/maskui.js        the Masks panel and on-photo handles
+renderer/brushgpu.js      vector brush strokes, painted on the GPU (flow, density, auto mask)
+renderer/masktools.js     colour sampling, luminance and depth range bars
 tests/                    npm test (unit) and npm run test:render (headless render checks)
 renderer/denoisecore.js   the tiled network pass, shared by the page (GPU) and the denoise worker
 renderer/gpuhost.js       the batch's GPU runtime in a frame of its own, rebuilt if the GPU is lost
