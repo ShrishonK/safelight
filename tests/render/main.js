@@ -1,0 +1,33 @@
+/* Headless render tests: start Safelight with a throwaway profile folder, run
+   checks.js inside the window, print the results and exit non-zero on failure.
+     npm run test:render            (Windows / macOS: a window flashes up)
+     xvfb-run -a npx electron tests/render/main.js --no-sandbox   (Linux CI) */
+'use strict';
+const { app } = require('electron');
+const fs = require('fs'), os = require('os'), path = require('path');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'safelight-test-'));
+app.setPath('userData', tmp);
+if (process.env.SAFELIGHT_SWIFTSHADER) {
+  app.commandLine.appendSwitch('use-gl', 'swiftshader');
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+}
+// the app opens files named on its command line: this script isn't a photo
+process.argv = process.argv.slice(0, 1);
+require('../../main/main.js');
+const finish = code => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { } app.exit(code); };
+app.on('browser-window-created', (_e, win) => {
+  win.webContents.once('did-finish-load', async () => {
+    try {
+      const r = await win.webContents.executeJavaScript(fs.readFileSync(path.join(__dirname, 'checks.js'), 'utf8'));
+      let failed = 0;
+      for (const c of r.results) {
+        console.log(`${c.ok ? 'ok  ' : 'FAIL'}  ${c.name}${c.detail ? '  — ' + c.detail : ''}`);
+        if (!c.ok) failed++;
+      }
+      if (r.errors && r.errors.length) { console.log('console errors:\n  ' + r.errors.join('\n  ')); failed++; }
+      console.log(`\n${r.results.length - failed} passed, ${failed} failed`);
+      finish(failed ? 1 : 0);
+    } catch (e) { console.log('harness error: ' + (e && e.message)); finish(2); }
+  });
+});
+setTimeout(() => { console.log('timed out'); finish(3); }, 180000);

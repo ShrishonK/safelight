@@ -133,6 +133,15 @@ frame goes through the network it is lifted to the exposure you edit it at (or t
 mid-grey if it is unedited), so the model sees the noise as you will; highlights that lift would clip
 keep their original pixels. On a machine with two GPUs WebGPU picks the high-performance one.
 
+**Basic panel** — **Profile** sets the starting look: Safelight's Standard rendering or a built-in
+look (Neutral, Vivid, Portrait, Landscape, Matte, Monochrome), any 3D LUT you import as a `.cube`,
+or a **Camera Matching** profile fitted to your camera's own JPEG look from one of its raws.
+**Amount** runs 0–200. White balance has **As Shot**, **Auto** and an eyedropper (**W**).
+Highlights, Shadows, Whites and Blacks are regional: they move a smooth, edge-aware base layer
+and leave fine detail alone, so a −100 Highlights keeps the clouds. Texture works on fine
+detail, Clarity on larger shapes, Dehaze uses a dark-channel haze model, and Vibrance protects
+skin. Tone and presence sliders read −100 to +100; hover a slider and scroll to adjust it.
+
 **Neural denoise on one photo** — **Neural denoise…** in Detail denoises the photo on screen the same
 way Denoise all does, in the background: the denoised file (`.fedr`) takes the photo's place in its
 folder with your edits still live on top, and the original (raw or JPEG) moves into **Originals**,
@@ -205,6 +214,12 @@ renderer/cull.js     Cull mode: flags, file-type filter, moving the keepers to a
 renderer/rawcache.js      decoding a folder's raws in the background, and the on-disk cache of decodes
 renderer/batchdenoise.js  Denoise all: the background queue, the status pill, swapping raws for .fedr
 renderer/presetimport.js  reads Lightroom .xmp / .lrtemplate / mobile .dng presets and .zip packs
+renderer/schema.js        settings version and migration of older edits
+renderer/tone.js          regional tone, clarity and dehaze (guided filter, dark channel)
+renderer/profiles.js      profile looks, .cube reading/writing, camera-matching fit
+renderer/profileui.js     profiles in the panel and on the GPU
+renderer/wb.js            white balance: As Shot, Auto, eyedropper
+tests/                    npm test (unit) and npm run test:render (headless render checks)
 renderer/denoisecore.js   the tiled network pass, shared by the page (GPU) and the denoise worker
 renderer/gpuhost.js       the batch's GPU runtime in a frame of its own, rebuilt if the GPU is lost
 renderer/denoiseworker.js the neural denoiser in a worker, so a long batch never blocks the interface

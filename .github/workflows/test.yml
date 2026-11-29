@@ -1,0 +1,25 @@
+name: Tests
+
+# Unit tests (pure JavaScript) and the headless render tests run on every push
+# and pull request. The render tests use a software GPU, so they check what the
+# pipeline does, not how fast it is.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - name: Unit tests
+        run: npm test
+      - name: Render tests
+        env:
+          SAFELIGHT_SWIFTSHADER: '1'
+        run: xvfb-run -a npx electron tests/render/main.js --no-sandbox

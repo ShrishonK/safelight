@@ -144,7 +144,7 @@ function makeEntry(path, name) {
   im._savedJSON = '';                                  // matches "no record" until something is edited
   const rec = RECORDS.get(path);
   if (rec && rec.settings) {
-    im.s = Object.assign(defaults(), JSON.parse(JSON.stringify(rec.settings)));
+    im.s = Object.assign(defaults(), SCHEMA.migrateSettings(rec.settings));
     im.brushData = rec.brushes || null;
     im.devThumb = rec.thumb || null;
     im.dirty = isEdited(im.s);

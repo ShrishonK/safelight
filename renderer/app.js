@@ -16,6 +16,11 @@ function defCurve() { return [[0, 0], [1, 1]]; }
 
 function defaults() {
   return {
+    v: 2,                                  // settings schema version (schema.js)
+    // profile: the base look, applied in display space before the tone curve
+    profile: { id: 'sl-standard', amount: 100 },
+    // white balance: asShot (temp/tint 0), auto, or custom (eyedropper or sliders)
+    wbMode: 'asShot',
     // geometry
     rot90: 0, flipH: false, flipV: false, straighten: 0,
     crop: { x: 0, y: 0, w: 1, h: 1 }, cropAspect: 0,
@@ -81,7 +86,15 @@ function fmtVal(spec, v) {
   if (typeof v !== 'number' || !isFinite(v)) v = spec.def;
   if (spec.fmt === 'int') return String(Math.round(v));
   if (spec.fmt === 'deg') return v.toFixed(1) + '°';
+  // stored -1..1 (or 0..1), shown -100..+100 (or 0..100)
+  if (spec.fmt === 'pct') { const n = Math.round(v * 100); return (spec.min < 0 && n > 0 ? '+' : '') + n; }
   return v.toFixed(2);
+}
+/* a typed value in the units the slider shows */
+function parseVal(spec, text) {
+  const n = parseFloat(String(text).replace(/[^\d.+-]/g, ''));
+  if (isNaN(n)) return NaN;
+  return spec.fmt === 'pct' ? n / 100 : n;
 }
 
 /* spec: {k,label,min,max,step,def,fmt,scope} scope() returns the object holding k */
@@ -105,6 +118,7 @@ function mkSlider(parent, spec) {
   const set = (v, commit) => {
     const o = spec.scope(); if (!o) return;
     o[spec.k] = clamp(v, spec.min, spec.max);
+    if (spec.onSet) spec.onSet(o[spec.k]);
     c.sync(); requestRender(commit !== false);
   };
   const c = {
@@ -113,10 +127,30 @@ function mkSlider(parent, spec) {
       row.classList.toggle('mod', Math.abs(v - spec.def) > 1e-6);
     }
   };
-  rng.addEventListener('input', () => set(parseFloat(rng.value)));
+  // a drag renders live without committing; letting go is one undo step
+  rng.addEventListener('input', () => set(parseFloat(rng.value), false));
+  rng.addEventListener('change', () => requestRender(true));
   rng.addEventListener('dblclick', () => set(spec.def));
   lab.addEventListener('dblclick', () => set(spec.def));
-  val.addEventListener('change', () => { const n = parseFloat(val.value); if (!isNaN(n)) set(n); else c.sync(); });
+  val.addEventListener('change', () => { const n = parseVal(spec, val.value); if (!isNaN(n)) set(n); else c.sync(); });
+
+  // hover + scroll wheel: one notch = 4 steps, Shift for single steps; a burst of
+  // scrolling is one undo step. Scrolling the panel past a slider doesn't grab it.
+  let wheelT = 0;
+  const wheel = e => {
+    if (performance.now() - (A.panelScrolled || 0) < 400) return;
+    if (!spec.scope()) return;
+    e.preventDefault();
+    const notches = Math.max(-5, Math.min(5, -e.deltaY / (e.deltaMode === 1 ? 3 : 100)));
+    const stepN = e.shiftKey ? 1 : 4;
+    let nv = get() + notches * spec.step * stepN;
+    nv = Math.round(nv / spec.step) * spec.step;
+    set(nv, false);
+    clearTimeout(wheelT);
+    wheelT = setTimeout(() => requestRender(true), 350);
+  };
+  row.addEventListener('wheel', wheel, { passive: false });
+  sr.addEventListener('wheel', wheel, { passive: false });
   val.addEventListener('keydown', e => { if (e.key === 'Enter') val.blur(); });
 
   // horizontal scrub on label / value
@@ -128,7 +162,7 @@ function mkSlider(parent, spec) {
       const dx = (ev.clientX - x0) / 260 * span * (ev.shiftKey ? .2 : 1);
       let nv = v0 + dx;
       nv = Math.round(nv / spec.step) * spec.step;
-      set(nv);
+      set(nv, false);
     };
     const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); requestRender(true); };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
@@ -507,7 +541,7 @@ in vec2 p; out vec2 v;
 void main(){ v = p*0.5+0.5; gl_Position = vec4(p.x,-p.y,0.,1.); }`;
 
 const COMMON = `
-precision highp float; precision highp sampler2D;
+precision highp float; precision highp sampler2D; precision highp sampler3D;
 const vec3 LW = vec3(0.2126,0.7152,0.0722);
 float luma(vec3 c){ return dot(c,LW); }
 vec3 s2l(vec3 c){ c=max(c,0.); return mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), step(vec3(0.04045),c)); }
@@ -562,7 +596,7 @@ ${COMMON}
 uniform sampler2D uSrc;
 uniform vec2 uSrcSize, uOutSize, uVS, uVO, uCenter;
 uniform mat2 uM;
-uniform float uSrcLinear, uTemp, uTint, uExp, uCon, uHi, uSh, uWh, uBl;
+uniform float uSrcLinear, uTemp, uTint, uExp;
 in vec2 v; out vec4 o;
 void main(){
   vec2 iuv = (v-0.5)*uVS + uVO;
@@ -575,13 +609,8 @@ void main(){
   c = uSrcLinear>0.5 ? max(t.rgb,0.) : s2l(t.rgb);
   c *= wbGain(uTemp,uTint);
   c *= exp2(uExp);
-  float L = max(luma(c),0.);
-  float t2 = L/(L+1.0);
-  c = hiOp(c, uHi);
-  if(uSh!=0.) c *= 1.+uSh*(1.-smoothstep(0.02,0.34,t2))*1.7;
-  if(uWh!=0.) c *= 1.+uWh*smoothstep(0.18,0.95,t2)*0.75;
-  if(uBl!=0.) c += uBl*0.055*(1.-smoothstep(0.,0.24,t2));
-  if(uCon!=0.) c = 0.18*pow(max(c,1e-5)/0.18, vec3(1.+uCon*0.7));
+  // tone (highlights, shadows, whites, blacks, contrast), dehaze and clarity
+  // happen next, regionally, in tone.js
   o = vec4(max(c,0.),1.);
 }`;
 
@@ -624,7 +653,9 @@ ${COMMON}
 uniform sampler2D uBase, uBlur, uBlur2, uLUT, uBrush0, uBrush1, uBrush2, uBrush3;
 uniform vec2 uTexel, uVS, uVO;
 uniform float uAspect, uSeed;
-uniform float uClarity, uTexture, uDehaze, uVib, uSat;
+uniform float uTexture, uVib, uSat, uTexR, uHasLBlur;
+uniform sampler2D uLBlur;
+uniform sampler3D uProf; uniform float uProfOn, uProfSize, uProfAmt;
 uniform float uSharp, uSharpR, uSharpD, uNrL, uNrC, uNrD;
 uniform float uVig, uVigF, uVigR, uGrain, uGrainS;
 uniform vec3 uCGs, uCGm, uCGh; uniform float uCGbal; uniform vec3 uCGlum;
@@ -776,21 +807,19 @@ void main(){
     c = mix(c, mc, w);
   }
 
-  // --- dehaze ---
-  if(uDehaze!=0.){
-    float veil = min(low.r,min(low.g,low.b));
-    float k = clamp(uDehaze,-1.,1.)*0.55;
-    c = (c - k*veil)/max(1.-k*veil,0.15);
-    if(uDehaze>0.){ float g=luma(c); c = mix(vec3(g),c,1.+uDehaze*0.22); }
-    c = max(c,0.);
-  }
-  // --- clarity (mid frequency) + texture (high frequency) ---
-  if(uClarity!=0.){
-    float L = luma(c); float m = 1.-abs(L/(L+1.)-0.5)*1.4;
-    c += (c-low)*uClarity*0.9*clamp(m,0.,1.);
-    c = max(c,0.);
-  }
-  if(uTexture!=0.) c = max(c+(c-sm)*uTexture*1.8, 0.);
+  // dehaze and clarity are applied regionally before this pass (tone.js)
+  // --- texture: the band between a very light smoothing and the light blur ---
+  // fine edges and surface detail; not the finest pixel noise, not big shapes
+  if(uTexture!=0. && uHasLBlur>0.5){
+    vec2 tr = uTexel*uTexR;
+    vec3 f = c*0.4 + (texture(uBase,v+vec2(tr.x,0.)).rgb + texture(uBase,v-vec2(tr.x,0.)).rgb
+                    + texture(uBase,v+vec2(0.,tr.y)).rgb + texture(uBase,v-vec2(0.,tr.y)).rgb)*0.15;
+    float lf = log2(max(luma(f),1e-6));
+    float lg = texture(uLBlur,v).r;
+    float band = clamp(lf - lg, -1.5, 1.5);
+    float dark = smoothstep(-11.,-7.,lf);                 // leave deep-shadow noise alone
+    c = max(c*exp2(uTexture*(uTexture>0.?1.15:0.9)*band*dark), 0.);
+  } else if(uTexture!=0.) c = max(c+(c-sm)*uTexture*1.8, 0.);
 
   // --- sharpen (unsharp with detail threshold) ---
   if(uSharp*shScale>0.001){
@@ -801,6 +830,13 @@ void main(){
 
   // --- to display space ---
   vec3 d = clamp(l2s(c),0.,1.);
+
+  // --- profile: a 3D table in display space; amount 0-2 (100% = as made) ---
+  if(uProfOn>0.5){
+    vec3 q = d*((uProfSize-1.)/uProfSize) + 0.5/uProfSize;
+    vec3 lt = texture(uProf, q).rgb;
+    d = clamp(d + (lt - d)*uProfAmt, 0., 1.);
+  }
 
   // --- tone curve : per-channel then master ---
   d.r = texture(uLUT, vec2(d.r,0.5)).r;
@@ -844,8 +880,17 @@ void main(){
   // --- vibrance / saturation ---
   {
     float mx = max(d.r,max(d.g,d.b)), mn = min(d.r,min(d.g,d.b));
-    float sat = mx-mn, g = luma(d);
-    if(uVib!=0.) d = clamp(mix(vec3(g), d, 1.+uVib*(1.-sat)*1.1), 0., 1.);
+    float sat = mx>1e-4 ? (mx-mn)/mx : 0., g = luma(d);
+    if(uVib!=0.){
+      // vibrance: muted colours move most, saturated ones barely, and skin
+      // (orange hues of moderate saturation) is protected when boosting
+      vec3 hs = rgb2hsv(d);
+      float hdeg = hs.x*360.;
+      float skin = (1.-smoothstep(8.,22.,abs(hdeg-28.)))*smoothstep(0.12,0.25,hs.y)*(1.-smoothstep(0.55,0.75,hs.y))*smoothstep(0.15,0.3,hs.z);
+      float w = pow(1.-clamp(sat,0.,1.), 1.6);
+      if(uVib>0.) w *= 1.-0.75*skin;
+      d = clamp(mix(vec3(g), d, 1.+uVib*w*1.25), 0., 1.);
+    }
     if(uSat!=0.) d = clamp(mix(vec3(luma(d)), d, 1.+uSat), 0., 1.);
   }
 
@@ -913,6 +958,7 @@ function initGL() {
   PROG.final = compile(VS, FS_FINAL);
   PROG.ds = compile(VS, FS_DS);
   PROG.show = compile(VS_FLIP, FS_SHOW);
+  if (typeof toneInit === 'function') toneInit();
   LUTTEX = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, LUTTEX);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -1008,20 +1054,23 @@ function uploadLUT() {
 }
 
 /* renders the developed image into FBO 'out' at viewport size vw x vh */
-function develop(im, vw, vh, VS_, VO_, forExport) {
+function develop(im, vw, vh, VS_, VO_, forExport, tag) {
   const s = im.s, G = geom(s, im.w, im.h);
   // at fit size a full-resolution raw would be sampled one pixel in four; the half-size
   // copy is both closer to what the eye sees at that scale and cheaper to read
   const srcTex = im.texLo && vw / (VS_[0] * G.outW) <= 0.5 ? im.texLo : im.tex;
-  const base = fbo(forExport ? 'ebase' : 'base', vw, vh, true);
+  // render targets are named per use, so an export or a low-res drag frame never
+  // resizes (and so reallocates) the ones the view keeps using
+  const P = forExport ? 'e' : (tag || '');
+  const pre = fbo(P + 'pre', vw, vh, true);
   const bw = Math.max(2, Math.round(vw / 4)), bh = Math.max(2, Math.round(vh / 4));
-  const b1 = fbo(forExport ? 'eb1' : 'b1', bw, bh, true);
-  const b2 = fbo(forExport ? 'eb2' : 'b2', bw, bh, true);
-  const out = fbo(forExport ? 'eout' : 'out', vw, vh, false);
+  const b1 = fbo(P + 'b1', bw, bh, true);
+  const b2 = fbo(P + 'b2', bw, bh, true);
+  const out = fbo(P + 'out', vw, vh, false);
 
-  // pass 1
+  // pass 1: geometry, white balance, exposure
   let u = use(PROG.base);
-  bindTarget(base);
+  bindTarget(pre);
   gl.uniform1i(u.uSrc, tex(0, srcTex));
   gl.uniform2f(u.uSrcSize, im.w, im.h);
   gl.uniform2f(u.uOutSize, G.outW, G.outH);
@@ -1031,10 +1080,12 @@ function develop(im, vw, vh, VS_, VO_, forExport) {
   gl.uniformMatrix2fv(u.uM, false, new Float32Array([G.inv[0], G.inv[2], G.inv[1], G.inv[3]]));
   gl.uniform1f(u.uSrcLinear, im.linear ? 1 : 0);
   gl.uniform1f(u.uTemp, s.temp); gl.uniform1f(u.uTint, s.tint);
-  gl.uniform1f(u.uExp, s.exposure); gl.uniform1f(u.uCon, s.contrast);
-  gl.uniform1f(u.uHi, s.highlights); gl.uniform1f(u.uSh, s.shadows);
-  gl.uniform1f(u.uWh, s.whites); gl.uniform1f(u.uBl, s.blacks);
+  gl.uniform1f(u.uExp, s.exposure);
   draw();
+
+  // regional tone, dehaze, clarity (tone.js)
+  const T = toneStage(im, s, pre, vw, vh, VS_, P);
+  const base = T.base || pre;
 
   // pass 2 : low-frequency blur at quarter res
   u = use(PROG.blur);
@@ -1049,8 +1100,8 @@ function develop(im, vw, vh, VS_, VO_, forExport) {
   // a much coarser level: chroma blotches are low frequency and the quarter-res
   // blur above is far too fine to reach them
   const cw2 = Math.max(2, Math.round(vw / 16)), ch2 = Math.max(2, Math.round(vh / 16));
-  const b3 = fbo(forExport ? 'eb3' : 'b3', cw2, ch2, true);
-  const b4 = fbo(forExport ? 'eb4' : 'b4', cw2, ch2, true);
+  const b3 = fbo(P + 'b3', cw2, ch2, true);
+  const b4 = fbo(P + 'b4', cw2, ch2, true);
   bindTarget(b3);
   gl.uniform1i(u.uTex, tex(0, b2.tex));
   gl.uniform2f(u.uDir, fx * 4.5, 0); draw();
@@ -1070,8 +1121,13 @@ function develop(im, vw, vh, VS_, VO_, forExport) {
   gl.uniform2f(u.uVS, VS_[0], VS_[1]); gl.uniform2f(u.uVO, VO_[0], VO_[1]);
   gl.uniform1f(u.uAspect, G.outW / G.outH);
   gl.uniform1f(u.uSeed, im.seed || 7.3);
-  gl.uniform1f(u.uClarity, s.clarity); gl.uniform1f(u.uTexture, s.texture);
-  gl.uniform1f(u.uDehaze, s.dehaze); gl.uniform1f(u.uVib, s.vibrance); gl.uniform1f(u.uSat, s.saturation);
+  gl.uniform1f(u.uTexture, s.texture);
+  gl.uniform1i(u.uLBlur, tex(8, T.lblur || b2.tex));
+  gl.uniform1f(u.uHasLBlur, T.lblur ? 1 : 0);
+  // texture's fine edge: 0.04% of the long edge, in this render's texels
+  gl.uniform1f(u.uTexR, Math.max(0.6, 0.0004 * (T.Lt || Math.max(vw, vh))));
+  gl.uniform1f(u.uVib, s.vibrance); gl.uniform1f(u.uSat, s.saturation);
+  if (typeof bindProfile === 'function') bindProfile(u, s); else if (u.uProfOn) { gl.uniform1f(u.uProfOn, 0); gl.uniform1i(u.uProf, 9); }
   gl.uniform1f(u.uSharp, s.sharpen); gl.uniform1f(u.uSharpR, s.sharpRadius);
   gl.uniform1f(u.uSharpD, s.sharpDetail / 100); gl.uniform1f(u.uNrL, s.nrLum); gl.uniform1f(u.uNrC, s.nrColor);
   gl.uniform1f(u.uNrD, (s.nrDetail === undefined ? 50 : s.nrDetail) / 100);
@@ -1136,6 +1192,7 @@ function develop(im, vw, vh, VS_, VO_, forExport) {
 /* ---------------- panels ---------------- */
 function clearGroup(g) { for (let i = ctrls.length - 1; i >= 0; i--) if (ctrls[i].grp === g) ctrls.splice(i, 1); }
 function sl(parent, k, label, min, max, step, def, fmt, scope, grp) {
+  if ((!fmt || fmt === 'f2') && max === 1 && (min === -1 || min === 0)) fmt = 'pct';
   const c = mkSlider(parent, { k, label, min, max, step, def, fmt: fmt || 'f2', scope: scope || (() => S()) });
   c.grp = grp || 'main'; return c;
 }
@@ -1566,8 +1623,12 @@ function viewInfo() {
 }
 
 let _raf = 0, _commit = false;
+/* While a slider is moving, if frames arrive slower than ~22 a second the preview
+   drops to 60% resolution until you let go (the commit renders full size). On a
+   fast GPU this never kicks in. */
+const DRAG = { scale: 1, last: 0, slowRun: 0 };
 function requestRender(commit) {
-  if (commit) _commit = true;
+  if (commit) _commit = true; else A.interacting = performance.now();
   if (_raf) return;
   _raf = requestAnimationFrame(() => { _raf = 0; const c = _commit; _commit = false; renderNow(c); });
 }
@@ -1599,7 +1660,18 @@ function renderNow(commit) {
   }
   if (A.cropMode) im.s = Object.assign({}, im.s, { crop: { x: 0, y: 0, w: 1, h: 1 } });
   uploadLUT();
-  const R = develop(im, V.vw, V.vh, V.VS, V.VO, false);
+  const now = performance.now();
+  const interactive = !commit && now - (A.interacting || 0) < 300;
+  if (interactive) {
+    const dt = now - DRAG.last;
+    if (dt < 250) DRAG.slowRun = dt > 45 ? DRAG.slowRun + 1 : Math.max(0, DRAG.slowRun - 1);
+    if (DRAG.slowRun >= 3) DRAG.scale = 0.6;
+  } else { DRAG.scale = 1; DRAG.slowRun = 0; }
+  DRAG.last = now;
+  const ds = interactive ? DRAG.scale : 1;
+  const R = ds < 1
+    ? develop(im, Math.max(2, Math.round(V.vw * ds)), Math.max(2, Math.round(V.vh * ds)), V.VS, V.VO, false, 'd')
+    : develop(im, V.vw, V.vh, V.VS, V.VO, false);
   im.s = saved;
 
   // to screen
@@ -2139,7 +2211,7 @@ function selectImage(i) {
 
 /* ---------------- export ---------------- */
 function freeExport() {
-  ['ebase', 'eb1', 'eb2', 'eb3', 'eb4', 'eout'].forEach(k => {
+  Object.keys(FBO).filter(k => k[0] === 'e').forEach(k => {
     const f = FBO[k]; if (f) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fb); delete FBO[k]; }
   });
 }
@@ -2286,7 +2358,7 @@ function copySettings() {
 function pasteSettings() {
   if (A.cur < 0 || !A.clipboard) { toast('Nothing to paste'); return; }
   const im = IM(), keep = { crop: im.s.crop, rot90: im.s.rot90, flipH: im.s.flipH, flipV: im.s.flipV, straighten: im.s.straighten, redeye: im.s.redeye || [] };
-  im.s = Object.assign(defaults(), JSON.parse(JSON.stringify(A.clipboard)), keep);
+  im.s = Object.assign(defaults(), SCHEMA.migrateSettings(A.clipboard), keep);
   // brush masks cannot carry paint across photos
   im.s.masks = im.s.masks.filter(m => m.type !== 'brush');
   A.selMask = im.s.masks.length ? 0 : -1;
@@ -2357,6 +2429,8 @@ function wireKeys() {
 function boot() {
   initGL();
   buildPanels();
+  // wheel-adjust on sliders steps aside while the panel itself is being scrolled
+  $('#insp').addEventListener('scroll', () => { A.panelScrolled = performance.now(); }, { passive: true });
   wireStage();
   wireKeys();
 
