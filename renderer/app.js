@@ -528,13 +528,28 @@ vec3 wbGain(float tp, float tn){
   tp/=100.; tn/=100.;
   return vec3(1.+tp*0.42+tn*0.06, 1.-tn*0.34-abs(tp)*0.015, 1.-tp*0.42+tn*0.06);
 }
+// Highlights, measured in stops from middle grey: nothing at or below mid-grey
+// moves, the effect builds to full strength by white, and pulling back reaches
+// further the brighter a tone is past white, so a raw's blown sky comes back.
+// The whole pixel is scaled, so hue holds, and the curve never folds over (the
+// old one made pure white darker than 90% grey at -100).
+// -100: 70% -> 60%, 90% -> 67%, white -> 74%, 4x over white -> 87%
+// +100: 70% -> 77%, 80% -> 93%
+vec3 hiOp(vec3 c, float hi){
+  float L = luma(c);
+  if(hi==0. || L<=1e-6) return c;
+  float e = log2(L/0.18);
+  float w = smoothstep(0.2,2.4,e);
+  float s = hi<0. ? 1.0+0.6*max(e-2.4739,0.) : 0.62*(1.-0.6*smoothstep(2.0739,3.4739,e));
+  return c*exp2(hi*w*s);
+}
 // exposure/contrast/hi/sh/sat/wb applied in linear light
 vec3 toneOps(vec3 c, float ex, float con, float hi, float sh, float sat, float tp, float tn){
   c *= wbGain(tp,tn);
   c *= exp2(ex);
   float L = max(luma(c),0.);
   float t = L/(L+1.0);
-  if(hi!=0.){ c *= 1.+hi*smoothstep(0.26,0.72,t)*0.95; }
+  c = hiOp(c, hi);
   if(sh!=0.){ c *= 1.+sh*(1.-smoothstep(0.02,0.34,t))*1.7; }
   if(con!=0.){ c = 0.18*pow(max(c,1e-5)/0.18, vec3(1.+con*0.7)); }
   if(sat!=0.){ float g = luma(c); c = mix(vec3(g), c, 1.+sat); }
@@ -562,7 +577,7 @@ void main(){
   c *= exp2(uExp);
   float L = max(luma(c),0.);
   float t2 = L/(L+1.0);
-  if(uHi!=0.) c *= 1.+uHi*smoothstep(0.26,0.72,t2)*0.95;
+  c = hiOp(c, uHi);
   if(uSh!=0.) c *= 1.+uSh*(1.-smoothstep(0.02,0.34,t2))*1.7;
   if(uWh!=0.) c *= 1.+uWh*smoothstep(0.18,0.95,t2)*0.75;
   if(uBl!=0.) c += uBl*0.055*(1.-smoothstep(0.,0.24,t2));
