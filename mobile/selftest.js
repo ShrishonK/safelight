@@ -78,6 +78,20 @@
       check('A 12 MP photo exports at full size on the phone', r && r.blob && r.blob.size > 100000 && r.w === W && r.h === H, `${r && r.w}x${r && r.h}, ${r && Math.round(r.blob.size / 1024)} KB in ${ms} ms`);
       A.imgs.splice(A.imgs.indexOf(im), 1);
     });
+    await stage('raw', async () => {
+      // LibRaw's WebAssembly build in WebKit's workers, on the synthetic DNG from tools/make-test-dng.py
+      const bytes = new Uint8Array(await (await fetch('selftest/fixtures/test-bayer.dng')).arrayBuffer());
+      const t = performance.now();
+      const r = await rawJob({ bytes, half: false, prio: 0 }).promise;
+      const ms = Math.round(performance.now() - t);
+      const h2f = v => { const e = (v >> 10) & 31, m = v & 1023; return e ? Math.pow(2, e - 15) * (1 + m / 1024) : Math.pow(2, -14) * m / 1024; };
+      let s = 0, n = 0;
+      for (let y = 50; y < 200; y++) for (let x = 25; x < 100; x++) { s += h2f(r.rgba[(y * r.w + x) * 4 + 1]); n++; }
+      check('A camera raw decodes on the phone (LibRaw)', r.w === 384 && r.h === 256 && r.meta.decoder === 'LibRaw 0.22' && Math.abs(s / n - 0.18) < 0.02,
+        `${r.w}x${r.h}, grey ${(s / n).toFixed(3)}, ${r.meta.decoder}, ${ms} ms`);
+      const many = await Promise.all([0, 1, 2, 3].map(i => rawJob({ bytes: bytes.slice(), half: i % 2 === 1, prio: 5 }).promise.then(x => x.w, e => 'FAIL ' + e.message)));
+      check('Four raws decoding at once all finish', many.every(w => w === 384 || w === 192) && GATE.used === 0, many.join(' '));
+    });
     await stage('ai', () => runScript('selftest/aichecks.js', `const FIXTURES = ${JSON.stringify(new URL('selftest/fixtures/', location.href).href)};\n`));
     // leave something worth looking at for the screenshot
     await stage('screen', async () => {
