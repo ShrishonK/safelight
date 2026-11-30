@@ -275,7 +275,7 @@ function bdDecode(item) {
       try { const r = await loadDecoded(item.raw); if (r) return r; } catch (e) { console.warn('batch denoise: cache unreadable, decoding', e); }
     }
     if (cancelled) throw new Error('cancelled');
-    inner = decodeRawDetached(item.raw);
+    inner = decodeRawDetached(item.raw, 3);
     return await inner;
   })();
   p.cancel = () => { cancelled = true; if (inner) inner.cancel(); };

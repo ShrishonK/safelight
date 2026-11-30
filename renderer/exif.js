@@ -180,7 +180,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const list = [...files];
     const meta = new Map();
     for (const f of list) {
-      if (!/\.(jpg|jpeg|tif|tiff|png|arw|cr2|nef|dng|raf|rw2|orf|pef|srw)$/i.test(f.name)) continue;
+      if (!/\.(jpg|jpeg|tif|tiff|png|arw|srf|sr2|cr2|cr3|nef|nrw|dng|raf|rw2|rwl|orf|pef|srw)$/i.test(f.name)) continue;
       try {
         const head = new Uint8Array(await f.slice(0, 384 * 1024).arrayBuffer());
         const x = parseExif(head);

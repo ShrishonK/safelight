@@ -26,29 +26,38 @@ const PRE_LANES = (navigator.hardwareConcurrency || 4) >= 8 ? 2 : 1;
    The app's decode queue lets the photo on screen take a busy decoder from
    background work, which then starts over; background passes use their own
    worker so nothing they've done is ever thrown away. */
-function decodeRawDetached(path) {
-  let worker = null, cancelled = false;
+function decodeRawDetached(path, prio) {
+  let dec = null, ticket = null, cancelled = false;
+  const stop = () => { if (dec) dec.stop(); dec = null; if (ticket) ticket.release(); ticket = null; };
   const p = (async () => {
     const t0 = performance.now();
-    const [f] = await N.readFiles([path]);
-    if (!f) throw new Error('could not read the file');
-    if (cancelled) throw new Error('cancelled');
     let exif = null;
-    try { exif = typeof parseExif === 'function' ? parseExif(new Uint8Array(f.bytes).subarray(0, 384 * 1024)) : null; } catch { exif = null; }
-    const buf = standalone(f.bytes);
-    const r = await new Promise((res, rej) => {
-      worker = new Worker('rawworker.js');
-      worker.onmessage = e => e.data.ok ? res(e.data) : rej(new Error(e.data.error));
-      worker.onerror = ev => { ev.preventDefault(); rej(new Error(ev.message || 'the raw decoder stopped')); };
-      worker.postMessage({ id: 1, bytes: buf, half: false, maxTex: maxTexture(), skipIdentify: false }, [buf]);
-    });
-    if (worker) worker.terminate();          // hands the decoder's heap straight back
-    worker = null;
-    if (cancelled) throw new Error('cancelled');
-    return Object.assign(r, { exif, decodeSecs: (performance.now() - t0) / 1000 });
+    for (let attempt = 0; ; attempt++) {
+      // background work shares the decoders' memory budget with everything else (loader.js);
+      // a second attempt waits until nothing else is decoding
+      ticket = decodeTicket(FULL_W, prio == null ? 8 : prio, attempt > 0);
+      await ticket.ready;
+      if (cancelled) throw new Error('cancelled');
+      const [f] = await N.readFiles([path]);
+      if (!f) throw new Error('could not read the file');
+      if (cancelled) throw new Error('cancelled');
+      if (!exif) { try { exif = typeof parseExif === 'function' ? parseExif(new Uint8Array(f.bytes).subarray(0, 384 * 1024)) : null; } catch { exif = null; } }
+      dec = decodeInWorker(f.bytes, false, maxTexture());
+      try {
+        const r = await dec.promise;
+        stop();                              // hands the decoder's heap straight back
+        if (cancelled) throw new Error('cancelled');
+        return Object.assign(r, { exif, decodeSecs: (performance.now() - t0) / 1000 });
+      } catch (err) {
+        stop();
+        if (cancelled || String(err && err.message) === 'cancelled') throw new Error('cancelled');
+        if (attempt > 0) throw err;
+        console.warn('background decode failed, trying again on its own:', path, err && err.message);
+      }
+    }
   })();
-  p.cancel = () => { cancelled = true; if (worker) worker.terminate(); worker = null; };
-  p.catch(() => { if (worker) worker.terminate(); });
+  p.cancel = () => { cancelled = true; stop(); };
+  p.catch(stop);
   return p;
 }
 
@@ -155,7 +164,7 @@ function prePump() {
   while (PRE.inflight.size < lanes && PRE.queue.length) {
     const p = PRE.queue.shift();
     if (preSkip(p)) continue;
-    const dec = decodeRawDetached(p);
+    const dec = decodeRawDetached(p, 8);
     const job = dec.then(r => cacheDecoded(p, r));
     job.cancel = dec.cancel;
     PRE.inflight.set(p, job);

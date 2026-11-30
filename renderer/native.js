@@ -5,7 +5,7 @@
    ============================================================ */
 'use strict';
 
-const RAWRE = /\.(cr2|cr3|nef|arw|raf|rw2|orf|dng|pef|srw|raw|3fr|iiq|erf|mrw)$/i;
+const RAWRE = /\.(cr2|cr3|nef|nrw|arw|srf|sr2|raf|rw2|rwl|orf|dng|pef|srw|raw|3fr|iiq|erf|mrw|mos|kdc|dcr|mef|x3f)$/i;
 const N = window.native;
 let PREFS = { halfRaw: false, exportPrefs: null, presets: {} };
 
