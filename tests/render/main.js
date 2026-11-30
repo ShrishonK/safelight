@@ -19,6 +19,14 @@ app.on('browser-window-created', (_e, win) => {
   win.webContents.once('did-finish-load', async () => {
     try {
       const r = await win.webContents.executeJavaScript(fs.readFileSync(path.join(__dirname, 'checks.js'), 'utf8'));
+      // camera raw decoding; SAFELIGHT_RAW_SAMPLES=<folder> also decodes every raw in that folder
+      {
+        const dir = process.env.SAFELIGHT_RAW_SAMPLES;
+        const samples = dir ? fs.readdirSync(dir).filter(f => /\.(arw|cr2|cr3|nef|dng|raf|rw2|orf)$/i.test(f)).map(f => path.join(dir, f)) : [];
+        const fixdir = path.join(__dirname, '..', 'fixtures') + path.sep;
+        const r3 = await win.webContents.executeJavaScript(`const FIXDIR = ${JSON.stringify(fixdir)}, SAMPLES = ${JSON.stringify(samples)};\n` + fs.readFileSync(path.join(__dirname, 'rawchecks.js'), 'utf8'));
+        r.results.push(...r3.results); r.errors = (r.errors || []).concat(r3.errors || []);
+      }
       // the AI masks run their networks on the CPU here: set SAFELIGHT_AI_TESTS=0 to skip them
       if (process.env.SAFELIGHT_AI_TESTS !== '0') {
         const fx = require('url').pathToFileURL(path.join(__dirname, '..', 'fixtures') + path.sep).href;

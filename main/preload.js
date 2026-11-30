@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('native', {
   decodedUsage: () => ipcRenderer.invoke('decoded:usage'),
   decodedClear: () => ipcRenderer.invoke('decoded:clear'),
   info: () => ipcRenderer.invoke('app:info'),
+  memory: () => ipcRenderer.invoke('app:memory'),
   onMenu: (cb) => ipcRenderer.on('menu', (_e, cmd) => cb(cmd)),
   onOpenFiles: (cb) => ipcRenderer.on('open-files', (_e, files) => cb(files)),
   onOpenFolder: (cb) => ipcRenderer.on('open-folder', (_e, dir) => cb(dir))
