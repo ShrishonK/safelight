@@ -189,7 +189,7 @@
 
   window.native = {
     isIOS: isNative, mobile: true,
-    info: async () => ({ version: '1.12.0', platform: isNative ? 'ios' : 'web', mobile: true }),
+    info: async () => ({ version: '1.12.1', platform: isNative ? 'ios' : 'web', mobile: true }),
     storeGet: async () => Object.assign({ lastFolder: LIB }, await readStore()),
     storeSet: async obj => { await readStore(); Object.assign(store, obj); writeStore(); return true; },
     readAsset: async rel => {
