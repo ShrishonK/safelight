@@ -6,7 +6,9 @@ model runs on your machine: on the GPU through WebGPU when there is one, otherwi
 All the AI-mask models below are licensed for commercial use (Apache-2.0). To keep each file
 under GitHub's 100 MB limit, their float32 weights are stored as float16 with a `Cast` back to
 float32 in front of each weight (`tools/halfweights.py`). The arithmetic stays float32, and the
-outputs match the originals to within 0.2 %.
+outputs match the originals to within 0.2 %. ISNet's 33 MaxPool layers are stored with
+`ceil_mode=0` (the browser's GPU backend can't run `ceil_mode=1`). At its fixed 1024 px input
+every pooled size is even, so the two give identical output, bit for bit.
 
 | File | What it does | Model | Weights licence | Source |
 |---|---|---|---|---|
@@ -37,7 +39,7 @@ distribute Safelight commercially and that distinction matters for your use, tak
 ## SHA-256
 
 ```
-2d1ef36d9b4b6ebaf0d817f7d2a81fde179941775ef74c3b7945311064746a93  isnet_general.onnx
+5668ab50b129b96ecfee5a47c2feef5f75a78d08ce2c9ace90a4bc61748a9d18  isnet_general.onnx
 c2e486dd034389a74cf19842be1239839830570be13f657126bb8c720f849e9c  efficientvit_seg_b1_ade20k.onnx
 99f8919f056e65efedf4d76856167d4d909e49cfd672912f775295d8541b616e  depth_anything_v2_small.onnx
 8b6971eba92a867e6828a66a2eca76837657d45da5689f9bf52e99c6e269f945  mobilesam_encoder.onnx
