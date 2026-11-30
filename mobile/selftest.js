@@ -82,7 +82,7 @@
       // LibRaw's WebAssembly build in WebKit's workers, on the synthetic DNG from tools/make-test-dng.py
       const bytes = new Uint8Array(await (await fetch('selftest/fixtures/test-bayer.dng')).arrayBuffer());
       const t = performance.now();
-      const r = await rawJob({ bytes, half: false, prio: 0 }).promise;
+      const r = await rawJob({ bytes: bytes.slice(), half: false, prio: 0 }).promise;   // a decode takes its bytes over
       const ms = Math.round(performance.now() - t);
       const h2f = v => { const e = (v >> 10) & 31, m = v & 1023; return e ? Math.pow(2, e - 15) * (1 + m / 1024) : Math.pow(2, -14) * m / 1024; };
       let s = 0, n = 0;
