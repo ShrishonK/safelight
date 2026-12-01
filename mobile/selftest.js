@@ -88,7 +88,7 @@
       let s = 0, n = 0;
       for (let y = 50; y < 200; y++) for (let x = 25; x < 100; x++) { s += h2f(r.rgba[(y * r.w + x) * 4 + 1]); n++; }
       check('A camera raw decodes on the phone (LibRaw)', r.w === 384 && r.h === 256 && r.meta.decoder === 'LibRaw 0.22' && Math.abs(s / n - 0.18) < 0.02,
-        `${r.w}x${r.h}, grey ${(s / n).toFixed(3)}, ${r.meta.decoder}, ${ms} ms`);
+        `${r.w}x${r.h}, grey ${(s / n).toFixed(3)}, ${r.meta.decoder}, ${ms} ms, ${RAW.workersOK ? 'in a worker' : 'on the page'}, budget ${GATE.cap}`);
       const many = await Promise.all([0, 1, 2, 3].map(i => rawJob({ bytes: bytes.slice(), half: i % 2 === 1, prio: 5 }).promise.then(x => x.w, e => 'FAIL ' + e.message)));
       check('Four raws decoding at once all finish', many.every(w => w === 384 || w === 192) && GATE.used === 0, many.join(' '));
     });

@@ -44,7 +44,7 @@
 
     await aiCreate('ai.person');
     const people = astro.aiPeople || [];
-    check('People: finds one person, with a face', people.length === 1 && people[0].face, JSON.stringify(people.map(p => p.face)));
+    check('People: finds one person, with a face', people.length === 1 && people[0].face, JSON.stringify(people.map(p => p.face)) + (AIM.faceIssue ? ' — ' + AIM.faceIssue : ''));
     const pick = document.getElementById('aiPick');
     check('People opens the part picker', pick.classList.contains('on'));
     for (const k of ['faceSkin', 'lips']) pick.querySelector(`input[data-n="1"][data-k="${k}"]`).checked = true;
