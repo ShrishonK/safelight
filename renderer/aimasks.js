@@ -29,9 +29,23 @@
 'use strict';
 
 const AIM = {
-  worker: null, ready: null, seq: 0, pending: new Map(), loaded: new Set(), label: '',
+  worker: null, ready: null, seq: 0, pending: new Map(), loaded: new Set(), label: '', cpuLabel: 'CPU',
+  where: {}, ran: new Set(), cpuOnly: new Set(), debug: {},
   queue: Promise.resolve(), pick: null, fm: null
 };
+const MODEL_NAMES = { subject: 'subject', seg: 'scene', depth: 'depth', samEnc: 'object', samDec: 'object' };
+const TASK_MODELS = { subject: ['subject'], seg: ['seg'], depth: ['depth'], samEncode: ['samEnc', 'samDec'], samDecode: ['samDec'] };
+
+/* models this machine's GPU has failed to run: they go straight to the CPU for a month
+   (a graphics driver update may fix it; then they get another chance) */
+const CPU_KEY = 'safelight.ai.cpuOnly';
+try {
+  const v = JSON.parse(localStorage.getItem(CPU_KEY) || 'null');
+  if (v && Date.now() - v.at < 30 * 864e5) for (const m of v.models || []) AIM.cpuOnly.add(m);
+} catch { }
+function saveCpuOnly() {
+  try { localStorage.setItem(CPU_KEY, JSON.stringify({ at: Date.now(), models: [...AIM.cpuOnly] })); } catch { }
+}
 
 const AI_FILES = {
   subject: 'isnet_general.onnx',
@@ -86,17 +100,18 @@ function aimWorker() {
       const p = AIM.pending.get(d.id);
       if (!p) return;
       AIM.pending.delete(d.id);
-      if (d.type === 'error') p.reject(new Error(d.error)); else p.resolve(d);
+      if (d.type === 'error') p.reject(Object.assign(new Error(d.error), { gpuFailed: d.gpuFailed || null })); else p.resolve(d);
     };
     w.onerror = ev => {
       ev.preventDefault();
       const err = new Error(ev.message || 'the AI worker stopped');
       for (const p of AIM.pending.values()) p.reject(err);
-      AIM.pending.clear(); AIM.worker = null; AIM.ready = null; AIM.loaded.clear();
+      AIM.pending.clear(); AIM.worker = null; AIM.ready = null; AIM.loaded.clear(); AIM.where = {};
     };
     const device = (typeof AI !== 'undefined' && AI.device) || 'auto';
     const r = await aimCall({ type: 'setup', wasmPaths, threads, device });
-    AIM.label = r.label;
+    AIM.label = AIM.cpuLabel = r.label.startsWith('GPU') ? 'CPU' : r.label;
+    AIM.gpu = r.label.startsWith('GPU');
     return w;
   })();
   AIM.ready.catch(() => { AIM.ready = null; if (AIM.worker) AIM.worker.terminate(); AIM.worker = null; });
@@ -116,8 +131,53 @@ async function aimModel(name) {
   const r = await N.readAsset('vendor/models/' + AI_FILES[name]);
   if (!r || !r.bytes) throw new Error('the model ' + AI_FILES[name] + ' is missing from this build');
   const bytes = r.bytes instanceof Uint8Array ? r.bytes : new Uint8Array(r.bytes);
-  await aimCall({ type: 'load', name, bytes }, [bytes.buffer]);
+  const r2 = await aimCall({ type: 'load', name, bytes, cpu: AIM.cpuOnly.has(name) }, [bytes.buffer]);
+  AIM.where[name] = r2.where || 'cpu';
   AIM.loaded.add(name);
+}
+const where = name => AIM.where[name] === 'gpu' ? 'GPU' : AIM.cpuLabel;
+
+/* a model this GPU couldn't run (an error, or no answer): CPU from now on */
+async function aiToCpu(models, reason, hung) {
+  for (const m of models) AIM.cpuOnly.add(m);
+  saveCpuOnly();
+  console.warn('AI masks: moving', models.join(', '), 'to the CPU:', reason);
+  aiStatus(`The GPU couldn't run the ${MODEL_NAMES[models[0]] || models[0]} model here — using the CPU instead (slower).`);
+  if (hung || !AIM.worker) {
+    // a GPU that never answers can't be talked out of it: start the worker afresh
+    if (AIM.worker) AIM.worker.terminate();
+    for (const p of AIM.pending.values()) p.reject(new Error('restarted'));
+    AIM.pending.clear(); AIM.worker = null; AIM.ready = null; AIM.loaded.clear(); AIM.where = {};
+  } else {
+    for (const m of models) { AIM.loaded.delete(m); delete AIM.where[m]; }
+    await aimCall({ type: 'unload', names: models }).catch(() => { });
+  }
+}
+/* runs a task, falling back to the CPU once if the GPU fails or stalls on it */
+async function aiRun(task, payload) {
+  const models = TASK_MODELS[task];
+  for (let attempt = 0; ; attempt++) {
+    for (const m of models) await aimModel(m);
+    const gpuModels = models.filter(m => AIM.where[m] === 'gpu');
+    // first runs compile shaders; a real GPU answers within seconds either way
+    const limit = gpuModels.length ? (AIM.debug.limit || (gpuModels.some(m => !AIM.ran.has(m)) ? 120000 : 60000)) : 0;
+    const msg = Object.assign({ type: 'run', task }, payload);
+    if (AIM.debug.fail === task) msg.debugFail = true;
+    if (AIM.debug.hang === task) msg.debugHang = true;
+    let timer = 0;
+    try {
+      const call = aimCall(msg);
+      const r = limit ? await Promise.race([call, new Promise((_, rej) => { timer = setTimeout(() => rej(Object.assign(new Error('the GPU did not answer'), { hung: true })), limit); })]) : await call;
+      clearTimeout(timer);
+      models.forEach(m => AIM.ran.add(m));
+      return r;
+    } catch (e) {
+      clearTimeout(timer);
+      const failed = e.hung ? gpuModels : (e.gpuFailed || []).filter(m => models.includes(m));
+      if (attempt || !failed.length) throw e;
+      await aiToCpu(failed, e.message, !!e.hung);
+    }
+  }
 }
 /* one AI job at a time; the rest wait their turn */
 function aiSerial(fn) {
@@ -212,9 +272,9 @@ async function ensureSubject(im) {
   await aiSerial(async () => {
     if (haveMap(im, 'ai:subject')) return;
     await aimModel('subject');
-    aiStatus('Finding the subject… (' + AIM.label + ')');
+    aiStatus('Finding the subject… (' + where('subject') + ')');
     const f = await analysisFrame(im);
-    const r = await aimCall({ type: 'run', task: 'subject', rgba: f.rgba.slice(), w: f.w, h: f.h });
+    const r = await aiRun('subject', { rgba: f.rgba.slice(), w: f.w, h: f.h });
     writeMaps(im, 'ai:subject', [r.maps.subject], f.w, f.h);
   });
 }
@@ -223,9 +283,9 @@ async function ensureSeg(im) {
   await aiSerial(async () => {
     if (haveMap(im, 'ai:segA') && im.aiCover) return;
     await aimModel('seg');
-    aiStatus('Reading the scene… (' + AIM.label + ')');
+    aiStatus('Reading the scene… (' + where('seg') + ')');
     const f = await analysisFrame(im);
-    const r = await aimCall({ type: 'run', task: 'seg', rgba: f.rgba.slice(), w: f.w, h: f.h });
+    const r = await aiRun('seg', { rgba: f.rgba.slice(), w: f.w, h: f.h });
     const m = r.maps;
     writeMaps(im, 'ai:segA', [m.sky, m.water, m.vegetation], f.w, f.h);
     writeMaps(im, 'ai:segB', [m.mountains, m.naturalGround, m.artificialGround], f.w, f.h);
@@ -249,9 +309,9 @@ async function estimateDepth(im) {
     await aiSerial(async () => {
       if (haveMap(im, 'depth')) return;
       await aimModel('depth');
-      aiStatus('Estimating depth… (' + AIM.label + ')');
+      aiStatus('Estimating depth… (' + where('depth') + ')');
       const f = await analysisFrame(im);
-      const r = await aimCall({ type: 'run', task: 'depth', rgba: f.rgba.slice(), w: f.w, h: f.h });
+      const r = await aiRun('depth', { rgba: f.rgba.slice(), w: f.w, h: f.h });
       writeMaps(im, 'depth', [r.maps.depth, r.maps.depth, r.maps.depth], f.w, f.h);
     });
   } catch (e) { aiFail('Could not estimate depth', e); }
@@ -261,14 +321,20 @@ async function ensureSamEncoded(im) {
   await aiSerial(async () => {
     await aimModel('samEnc'); await aimModel('samDec');
     const f = await analysisFrame(im);
-    aiStatus('Getting ready to pick objects… (' + AIM.label + ')');
-    await aimCall({ type: 'run', task: 'samEncode', imgId: aiId(im), rgba: f.rgba.slice(), w: f.w, h: f.h });
+    aiStatus('Getting ready to pick objects… (' + where('samEnc') + ')');
+    await aiRun('samEncode', { imgId: aiId(im), rgba: f.rgba.slice(), w: f.w, h: f.h });
   });
 }
 async function decodeObject(im, c) {
   await ensureSamEncoded(im);
   const f = await analysisFrame(im);
-  const r = await aiSerial(() => aimCall({ type: 'run', task: 'samDecode', imgId: aiId(im), w: f.w, h: f.h, points: c.p.points || [], box: c.p.box || null }));
+  const r = await aiSerial(async () => {
+    // after a fallback the worker may be new, without this photo's encoding
+    try { return await aiRun('samDecode', { imgId: aiId(im), w: f.w, h: f.h, points: c.p.points || [], box: c.p.box || null }); }
+    catch (e) { if (!/not encoded/.test(e.message)) throw e; }
+    await aiRun('samEncode', { imgId: aiId(im), rgba: f.rgba.slice(), w: f.w, h: f.h });
+    return aiRun('samDecode', { imgId: aiId(im), w: f.w, h: f.h, points: c.p.points || [], box: c.p.box || null });
+  });
   writeMaps(im, c.p.key, [r.maps.object], f.w, f.h);
   return r;
 }

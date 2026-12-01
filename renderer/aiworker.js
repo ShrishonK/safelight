@@ -21,7 +21,7 @@
 
 importScripts('vendor/ort/ort.min.js');
 
-const W_ = { ort: null, gpu: false, device: 'auto', sessions: {}, sam: new Map(), label: 'CPU' };
+const W_ = { ort: null, gpu: false, device: 'auto', sessions: {}, where: {}, sam: new Map(), label: 'CPU' };
 const post = (m, t) => self.postMessage(m, t || []);
 
 const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
@@ -57,15 +57,24 @@ async function setup(d) {
   return { label: W_.label };
 }
 
-async function load(name, bytes) {
-  if (W_.sessions[name]) return;
-  const ort = W_.ort;
-  const opts = { executionProviders: W_.gpu ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' };
-  try { W_.sessions[name] = await ort.InferenceSession.create(bytes, opts); }
+/* cpu: the page has seen this model fail on this machine's GPU before */
+async function load(name, bytes, cpu) {
+  if (W_.sessions[name]) return W_.where[name];
+  const ort = W_.ort, gpu = W_.gpu && !cpu;
+  const opts = { executionProviders: gpu ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' };
+  try { W_.sessions[name] = await ort.InferenceSession.create(bytes, opts); W_.where[name] = gpu ? 'gpu' : 'cpu'; }
   catch (e) {
-    if (!W_.gpu) throw e;
+    if (!gpu) throw e;
     // some graphs don't run on every GPU; the CPU always can
     W_.sessions[name] = await ort.InferenceSession.create(bytes, Object.assign({}, opts, { executionProviders: ['wasm'] }));
+    W_.where[name] = 'cpu';
+  }
+  return W_.where[name];
+}
+async function unload(names) {
+  for (const n of names || []) {
+    const s = W_.sessions[n]; delete W_.sessions[n]; delete W_.where[n];
+    if (s && s.release) try { await s.release(); } catch { }
   }
 }
 
@@ -215,9 +224,14 @@ self.onmessage = async (ev) => {
   try {
     if (d.type === 'setup') { post({ type: 'ready', id: d.id, ...(await setup(d)) }); return; }
     if (d.type === 'has') { post({ type: 'result', id: d.id, has: !!W_.sessions[d.name] }); return; }
-    if (d.type === 'load') { await load(d.name, d.bytes); post({ type: 'result', id: d.id, label: W_.label }); return; }
+    if (d.type === 'load') { const where = await load(d.name, d.bytes, d.cpu); post({ type: 'result', id: d.id, where, label: W_.label }); return; }
+    if (d.type === 'unload') { await unload(d.names); post({ type: 'result', id: d.id }); return; }
     if (d.type === 'run') {
       for (const n of NEEDS[d.task] || []) if (!W_.sessions[n]) throw new Error('model ' + n + ' is not loaded');
+      const onGpu = (NEEDS[d.task] || []).filter(n => W_.where[n] === 'gpu');
+      // test hooks (tests/render/aichecks.js): a GPU that fails, or never answers
+      if (d.debugFail && onGpu.length) throw new RangeError('Maximum call stack size exceeded (simulated GPU failure)');
+      if (d.debugHang && onGpu.length) await new Promise(() => { });
       const t0 = performance.now();
       const res = await TASKS[d.task](d);
       res.ms = Math.round(performance.now() - t0);
@@ -225,6 +239,8 @@ self.onmessage = async (ev) => {
       post({ type: 'result', id: d.id, ...res }, tr);
     }
   } catch (e) {
-    post({ type: 'error', id: d.id, error: String(e && e.message || e) });
+    // a failure while a model ran on the GPU: the page moves that model to the CPU and retries
+    const gpuModels = d.type === 'run' ? (NEEDS[d.task] || []).filter(n => W_.where[n] === 'gpu') : [];
+    post({ type: 'error', id: d.id, error: String(e && e.message || e), gpuFailed: gpuModels.length ? gpuModels : null });
   }
 };

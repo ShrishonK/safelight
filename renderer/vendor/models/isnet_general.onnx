@@ -652,7 +652,7 @@ O
 
 ¶ 
 '/stage1/rebnconv1/relu_s1/Relu_output_0/stage1/pool1/MaxPool_output_0/stage1/pool1/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -832,7 +832,7 @@ O
 
 ¶ 
 '/stage1/rebnconv2/relu_s1/Relu_output_0/stage1/pool2/MaxPool_output_0/stage1/pool2/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -1012,7 +1012,7 @@ O
 
 ¶ 
 '/stage1/rebnconv3/relu_s1/Relu_output_0/stage1/pool3/MaxPool_output_0/stage1/pool3/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -1192,7 +1192,7 @@ O
 
 ¶ 
 '/stage1/rebnconv4/relu_s1/Relu_output_0/stage1/pool4/MaxPool_output_0/stage1/pool4/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -1372,7 +1372,7 @@ O
 
 ¶ 
 '/stage1/rebnconv5/relu_s1/Relu_output_0/stage1/pool5/MaxPool_output_0/stage1/pool5/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -4947,7 +4947,7 @@ half_pixel *
 
 º
 /stage1/Add_output_0/pool12/MaxPool_output_0/pool12/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2Ÿ/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -5245,7 +5245,7 @@ half_pixel *
 
 ¶ 
 '/stage2/rebnconv1/relu_s1/Relu_output_0/stage2/pool1/MaxPool_output_0/stage2/pool1/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -5425,7 +5425,7 @@ half_pixel *
 
 ¶ 
 '/stage2/rebnconv2/relu_s1/Relu_output_0/stage2/pool2/MaxPool_output_0/stage2/pool2/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -5605,7 +5605,7 @@ half_pixel *
 
 ¶ 
 '/stage2/rebnconv3/relu_s1/Relu_output_0/stage2/pool3/MaxPool_output_0/stage2/pool3/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -5785,7 +5785,7 @@ half_pixel *
 
 ¶ 
 '/stage2/rebnconv4/relu_s1/Relu_output_0/stage2/pool4/MaxPool_output_0/stage2/pool4/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -8750,7 +8750,7 @@ half_pixel *
 
 º
 /stage2/Add_output_0/pool23/MaxPool_output_0/pool23/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2Ÿ/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -9048,7 +9048,7 @@ half_pixel *
 
 ¶ 
 '/stage3/rebnconv1/relu_s1/Relu_output_0/stage3/pool1/MaxPool_output_0/stage3/pool1/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -9228,7 +9228,7 @@ half_pixel *
 
 ¶ 
 '/stage3/rebnconv2/relu_s1/Relu_output_0/stage3/pool2/MaxPool_output_0/stage3/pool2/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -9408,7 +9408,7 @@ half_pixel *
 
 ¶ 
 '/stage3/rebnconv3/relu_s1/Relu_output_0/stage3/pool3/MaxPool_output_0/stage3/pool3/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -11763,7 +11763,7 @@ half_pixel *
 
 º
 /stage3/Add_output_0/pool34/MaxPool_output_0/pool34/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2Ÿ/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -12061,7 +12061,7 @@ half_pixel *
 
 ¶ 
 '/stage4/rebnconv1/relu_s1/Relu_output_0/stage4/pool1/MaxPool_output_0/stage4/pool1/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -12241,7 +12241,7 @@ half_pixel *
 
 ¶ 
 '/stage4/rebnconv2/relu_s1/Relu_output_0/stage4/pool2/MaxPool_output_0/stage4/pool2/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -13986,7 +13986,7 @@ half_pixel *
 
 º
 /stage4/Add_output_0/pool45/MaxPool_output_0/pool45/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2Ÿ/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -15217,7 +15217,7 @@ half_pixel *
 
 º
 /stage5/Add_output_0/pool56/MaxPool_output_0/pool56/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2Ÿ/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -18789,7 +18789,7 @@ half_pixel *
 
 ¹ 
 (/stage4d/rebnconv1/relu_s1/Relu_output_0/stage4d/pool1/MaxPool_output_0/stage4d/pool1/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -18969,7 +18969,7 @@ half_pixel *
 
 ¹ 
 (/stage4d/rebnconv2/relu_s1/Relu_output_0/stage4d/pool2/MaxPool_output_0/stage4d/pool2/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -21418,7 +21418,7 @@ half_pixel *
 
 ¹ 
 (/stage3d/rebnconv1/relu_s1/Relu_output_0/stage3d/pool1/MaxPool_output_0/stage3d/pool1/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -21598,7 +21598,7 @@ half_pixel *
 
 ¹ 
 (/stage3d/rebnconv2/relu_s1/Relu_output_0/stage3d/pool2/MaxPool_output_0/stage3d/pool2/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -21778,7 +21778,7 @@ half_pixel *
 
 ¹ 
 (/stage3d/rebnconv3/relu_s1/Relu_output_0/stage3d/pool3/MaxPool_output_0/stage3d/pool3/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -24837,7 +24837,7 @@ half_pixel *
 
 ¹ 
 (/stage2d/rebnconv1/relu_s1/Relu_output_0/stage2d/pool1/MaxPool_output_0/stage2d/pool1/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -25017,7 +25017,7 @@ half_pixel *
 
 ¹ 
 (/stage2d/rebnconv2/relu_s1/Relu_output_0/stage2d/pool2/MaxPool_output_0/stage2d/pool2/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -25197,7 +25197,7 @@ half_pixel *
 
 ¹ 
 (/stage2d/rebnconv3/relu_s1/Relu_output_0/stage2d/pool3/MaxPool_output_0/stage2d/pool3/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -25377,7 +25377,7 @@ half_pixel *
 
 ¹ 
 (/stage2d/rebnconv4/relu_s1/Relu_output_0/stage2d/pool4/MaxPool_output_0/stage2d/pool4/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -29049,7 +29049,7 @@ half_pixel *
 
 ¹ 
 (/stage1d/rebnconv1/relu_s1/Relu_output_0/stage1d/pool1/MaxPool_output_0/stage1d/pool1/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -29229,7 +29229,7 @@ half_pixel *
 
 ¹ 
 (/stage1d/rebnconv2/relu_s1/Relu_output_0/stage1d/pool2/MaxPool_output_0/stage1d/pool2/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -29409,7 +29409,7 @@ half_pixel *
 
 ¹ 
 (/stage1d/rebnconv3/relu_s1/Relu_output_0/stage1d/pool3/MaxPool_output_0/stage1d/pool3/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -29589,7 +29589,7 @@ half_pixel *
 
 ¹ 
 (/stage1d/rebnconv4/relu_s1/Relu_output_0/stage1d/pool4/MaxPool_output_0/stage1d/pool4/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d
@@ -29769,7 +29769,7 @@ half_pixel *
 
 ¹ 
 (/stage1d/rebnconv5/relu_s1/Relu_output_0/stage1d/pool5/MaxPool_output_0/stage1d/pool5/MaxPool"MaxPool*
-	ceil_mode *
+	ceil_mode  *
 kernel_shape@@ *
 pads@ @ @ @  *
 strides@@ 2ü/usr/local/lib/python3.8/dist-packages/torch/nn/functional.py(782): _max_pool2d

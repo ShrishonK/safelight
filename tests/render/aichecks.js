@@ -37,7 +37,7 @@
     const astro = await photo('astronaut.png');
     const t0 = performance.now();
     await aiCreate('ai.subject');
-    check('Subject: one mask, made with the bundled model', S().masks.length === 1 && S().masks[0].comps[0].tool === 'ai.subject', `${Math.round(performance.now() - t0)} ms on ${AIM.label}`);
+    check('Subject: one mask, made with the bundled model', S().masks.length === 1 && S().masks[0].comps[0].tool === 'ai.subject', `${Math.round(performance.now() - t0)} ms on ${where('subject')}`);
     check('Subject covers the astronaut and not the backdrop', cov(0, .45, .25) > .9 && cov(0, .92, .12) < .1 && cov(0, .05, .3) < .1);
     await aiCreate('ai.background');
     check('Background is the subject inverted', cov(1, .45, .25) < .1 && cov(1, .92, .12) > .9);
