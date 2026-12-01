@@ -12,7 +12,7 @@ const THUMB_DIR = path.join(app.getPath('userData'), 'thumbs');   // strip thumb
 const DECODE_DIR = path.join(app.getPath('userData'), 'decoded');
 const PROFILE_DIR = path.join(app.getPath('userData'), 'profiles'); // imported .cube and camera-matching profiles  // raws already demosaiced, so they open in a moment
 
-const RAW = ['cr2', 'cr3', 'nef', 'arw', 'raf', 'rw2', 'orf', 'dng', 'pef', 'srw', 'raw', '3fr', 'iiq', 'erf', 'mrw'];
+const RAW = ['cr2', 'cr3', 'nef', 'nrw', 'arw', 'srf', 'sr2', 'raf', 'rw2', 'rwl', 'orf', 'dng', 'pef', 'srw', 'raw', '3fr', 'iiq', 'erf', 'mrw', 'mos', 'kdc', 'dcr', 'mef', 'x3f'];
 const STILL = ['jpg', 'jpeg', 'png', 'webp', 'fedr'];
 const PHOTO_EXT = new Set([...STILL, ...RAW]);
 const isPhoto = p => PHOTO_EXT.has(path.extname(p).slice(1).toLowerCase());
@@ -724,6 +724,8 @@ function migrateEdits() {
   } catch (e) { console.error('edit migration failed', e); }
 }
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, electron: process.versions.electron }));
+// sizes how many raw decoders may run at once (renderer/loader.js)
+ipcMain.handle('app:memory', () => ({ total: require('os').totalmem(), free: require('os').freemem() }));
 ipcMain.handle('shell:reveal', (_e, p) => { shell.showItemInFolder(p); });
 
 /* ---------- app lifecycle ---------- */

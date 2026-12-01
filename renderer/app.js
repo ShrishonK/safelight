@@ -1875,7 +1875,7 @@ async function loadFiles(files) {
       if (im) A.imgs.push(im);
     } catch (err) {
       console.error(err);
-      const raw = /\.(cr2|cr3|nef|arw|raf|rw2|orf|dng|pef|srw)$/i.test(f.name);
+      const raw = /\.(cr2|cr3|nef|nrw|arw|srf|sr2|raf|rw2|rwl|orf|dng|pef|srw|3fr|iiq|erf|mrw|mos|kdc|dcr|mef|x3f)$/i.test(f.name);
       toast(raw ? `${f.name}: camera raw needs rawprep.py first` : `Could not read ${f.name}`);
     }
   }

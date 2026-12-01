@@ -59,8 +59,12 @@ This is also how you'd ship it to anyone else.
 ## What it does
 
 **Develops camera raw in place.** CR2, CR3, NEF, ARW, RAF, RW2, ORF, DNG and friends are
-demosaiced inside the app (dcraw, bundled) into linear 16-bit float and handed straight to
-the GPU with full highlight headroom. Clicking a raw shows the camera's embedded JPEG
+demosaiced inside the app (LibRaw 0.22 compiled to WebAssembly, bundled) into linear 16-bit
+float and handed straight to the GPU with full highlight headroom. LibRaw reads every Sony body
+through the a7R V, a6700, FX30 and a9 III, including lossless and lossy compressed ARW, and Canon
+CR3; a 24 MP frame takes about 4 seconds. dcraw is kept as a fallback. However many photos are
+decoding at once (opening a folder, the background cache, a batch denoise), they share one
+memory budget sized from the computer's RAM, and a decode that fails is tried again on its own. Clicking a raw shows the camera's embedded JPEG
 immediately, a half-size linear develop a couple of seconds later, and the full-resolution
 demosaic finishes in the background — sliders work the whole time. The neighbouring frames
 are developed ahead of you, so stepping through a shoot rarely waits. JPEG, PNG and WebP
@@ -267,7 +271,9 @@ renderer/denoisecore.js   the tiled network pass, shared by the page (GPU) and t
 renderer/gpuhost.js       the batch's GPU runtime in a frame of its own, rebuilt if the GPU is lost
 renderer/denoiseworker.js the neural denoiser in a worker, so a long batch never blocks the interface
 renderer/fedrworker.js    unpacks compressed .fedr files off the interface thread
-renderer/vendor/     dcraw compiled to JavaScript (patched; see the note at the top of dcraw.js)
+renderer/rawdecode.js     raw -> linear half floats with LibRaw (dcraw as fallback), for the worker and the page
+renderer/vendor/libraw/   LibRaw 0.22.1 as WebAssembly (libraw-wasm-nothread), its licences; tools/vendor-libraw.mjs rebuilds it
+renderer/vendor/     dcraw compiled to JavaScript (patched; see the note at the top of dcraw.js), the fallback decoder
 tools/rawprep.py     fallback converter if a camera the bundled decoder doesn't know shows up
 build/               icon and macOS entitlements
 ```

@@ -18,7 +18,7 @@
    ============================================================ */
 'use strict';
 
-const PHOTO_RE = /\.(jpe?g|png|webp|fedr|cr2|cr3|nef|arw|raf|rw2|orf|dng|pef|srw|raw|3fr|iiq|erf|mrw)$/i;
+const PHOTO_RE = /\.(jpe?g|png|webp|fedr|cr2|cr3|nef|nrw|arw|srf|sr2|raf|rw2|rwl|orf|dng|pef|srw|raw|3fr|iiq|erf|mrw|mos|kdc|dcr|mef|x3f)$/i;
 const PHOTOS = new Map();          // path -> entry
 const RECORDS = new Map();         // path -> edit record on disk (absent = unedited)
 const CHECKED = new Set();         // paths whose record has been looked up
@@ -415,6 +415,84 @@ const RAW = {
   workersOK: true
 };
 
+/* ---------- one memory budget for every decoder ----------
+   Opening a folder, the background cache pass and a batch denoise each
+   run decoders of their own. Each takes several hundred megabytes while
+   it works, and with all of them going at once a laptop ran out: decodes
+   failed with "not a raw image" or abort() although every one of those
+   files opens fine on its own. Every decode now holds a share of one
+   budget, sized from the computer's memory, before it starts. */
+const GATE = { cap: DEVICE_GB >= 8 ? 2 : 1, used: 0, waiting: [], seq: 0 };
+const FULL_W = 1, HALF_W = 0.35;
+if (window.native && N.memory) {
+  N.memory().then(m => {
+    if (!m || !m.total) return;
+    const gb = m.total / 1024 ** 3;
+    // a 24 MP decode peaks around 0.8 GB, a 61 MP one around 1.6 GB; leave the rest to the app and the system
+    GATE.cap = gb >= 30 ? 4 : gb >= 22 ? 3 : gb >= 12 ? 2 : 1;
+    gatePump();
+  }).catch(() => { });
+}
+function gateFits(t) {
+  if (GATE.used === 0) return true;                      // at least one decode can always run
+  if (t.exclusive) return false;
+  return GATE.used + t.w <= GATE.cap + (t.prio === 0 ? FULL_W : 0) + 1e-6;   // the photo on screen may go one over
+}
+function gatePump() {
+  GATE.waiting.sort((a, b) => a.prio - b.prio || a.seq - b.seq);
+  while (GATE.waiting.length) {
+    const i = GATE.waiting.findIndex(gateFits);
+    // background work doesn't jump ahead of something bigger that's waiting for room
+    if (i < 0 || (i > 0 && GATE.waiting[i].prio !== 0)) break;
+    const t = GATE.waiting.splice(i, 1)[0];
+    GATE.used += t.w;
+    t.granted = true;
+    t.res();
+  }
+}
+/* -> ticket: { ready (promise), release() }. release() also withdraws a ticket still waiting. */
+function decodeTicket(weight, prio, exclusive) {
+  const t = { w: weight, prio: prio || 0, exclusive: !!exclusive, seq: ++GATE.seq, granted: false, done: false };
+  t.ready = new Promise(res => { t.res = res; });
+  t.release = () => {
+    if (t.done) return;
+    t.done = true;
+    if (t.granted) GATE.used = Math.max(0, GATE.used - t.w);
+    else { const i = GATE.waiting.indexOf(t); if (i >= 0) GATE.waiting.splice(i, 1); t.res(); }   // whoever waits on it moves on and finds itself cancelled
+    gatePump();
+  };
+  GATE.waiting.push(t);
+  gatePump();
+  return t;
+}
+
+/* decode `bytes` in a worker of its own. -> { promise, stop() } */
+function decodeInWorker(bytes, half, maxTex) {
+  let w = null, settle = null;
+  const promise = new Promise((res, rej) => {
+    settle = rej;
+    w = new Worker('rawworker.js');
+    w.onmessage = e => {
+      const d = e.data;
+      if (d.ok) res(d);
+      else { const err = new Error(d.error); err.memory = !!d.memory; rej(err); }
+    };
+    w.onerror = ev => {
+      ev.preventDefault();
+      const err = new Error(ev.message || 'the raw decoder stopped');
+      err.workerStart = true;
+      err.memory = /memory|allocat/i.test(String(ev.message));
+      rej(err);
+    };
+    const buf = standalone(bytes);
+    w.postMessage({ id: 1, bytes: buf, half: !!half, maxTex }, [buf]);
+  });
+  promise.catch(() => { });
+  const stop = () => { if (w) w.terminate(); w = null; };
+  promise.then(stop, stop);
+  return { promise, stop: () => { stop(); settle(new Error('cancelled')); } };
+}
+
 function standalone(bytes) {
   const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   return (u.byteOffset === 0 && u.byteLength === u.buffer.byteLength) ? u.buffer : u.slice().buffer;
@@ -430,7 +508,7 @@ function rawJob(spec) {
     if (i >= 0) RAW.waiting.splice(i, 1);
     if (RAW.running.has(job)) {
       RAW.running.delete(job);
-      if (job.worker) job.worker.terminate();
+      stopRaw(job);
       pumpRaw();
     }
     job.cancelled = true;
@@ -442,6 +520,14 @@ function rawJob(spec) {
 }
 
 function laneBusy(lane) { let n = 0; for (const j of RAW.running) if ((j.half ? 'half' : 'full') === lane) n++; return n; }
+
+/* end whatever this job has going: its worker and its share of the budget */
+function stopRaw(job) {
+  if (job.dec) job.dec.stop();
+  job.dec = null;
+  if (job.ticket) job.ticket.release();
+  job.ticket = null;
+}
 
 function pumpRaw() {
   RAW.waiting.sort((a, b) => a.prio - b.prio || a.id - b.id);
@@ -455,8 +541,7 @@ function pumpRaw() {
       for (const r of RAW.running) if ((r.half ? 'half' : 'full') === lane && r.prio > 0 && r.path && (!victim || r.prio > victim.prio)) victim = r;
       if (!victim) continue;
       RAW.running.delete(victim);
-      if (victim.worker) victim.worker.terminate();
-      victim.worker = null;
+      stopRaw(victim);
       victim.run++;
       RAW.waiting.push(victim);
     }
@@ -472,12 +557,15 @@ async function runRaw(job) {
   const finish = (fn, v) => {
     if (!current()) return;                          // cancelled or pre-empted meanwhile
     RAW.running.delete(job);
-    if (job.worker) job.worker.terminate();          // hands the decoder's heap straight back
-    job.worker = null;
+    stopRaw(job);                                    // hands the decoder's heap straight back
     fn(v);
     pumpRaw();
   };
   try {
+    // a second attempt, after one failed, waits until it has the computer to itself
+    const ticket = job.ticket = decodeTicket(job.half ? HALF_W : FULL_W, job.prio, !!job.retry);
+    await ticket.ready;
+    if (!current()) { ticket.release(); return; }
     let bytes = job.bytes;
     if (!bytes) {
       const [f] = await N.readFiles([job.path]);
@@ -485,33 +573,49 @@ async function runRaw(job) {
       bytes = f.bytes;
     }
     if (!current()) return;
-    if (job.onBytes) job.onBytes(bytes);
-    job.bytes = null;
+    if (job.onBytes && !job.retry) job.onBytes(bytes);
+    if (job.path) job.bytes = null;                  // read again if it has to start over
     const maxTex = maxTexture();
     if (!RAW.workersOK) {
       finish(job.resolve, await decodeRawHere(new Uint8Array(bytes), job.half, maxTex));
       return;
     }
     // until one worker has answered, keep a copy in case workers can't start at all here
-    let spare = RAW.workersProven ? null : new Uint8Array(bytes).slice();
-    const w = job.worker = new Worker('rawworker.js');
-    w.onmessage = e => {
-      const d = e.data;
-      RAW.workersProven = true; spare = null;
-      if (d.ok) finish(job.resolve, d);
-      else finish(job.reject, new Error(d.error));
-    };
-    w.onerror = async ev => {
-      ev.preventDefault();
-      if (!spare) { finish(job.reject, new Error(ev.message || 'the raw decoder stopped')); return; }
-      console.warn('raw worker failed, decoding on the main thread:', ev.message);
-      RAW.workersOK = false;
-      w.terminate(); job.worker = null;
-      try { finish(job.resolve, await decodeRawHere(spare, job.half, maxTex)); }
-      catch (err) { finish(job.reject, err); }
-    };
-    const buf = standalone(bytes);
-    w.postMessage({ id: job.id, bytes: buf, half: !!job.half, maxTex, skipIdentify: !!job.skipIdentify }, [buf]);
+    const spare = RAW.workersProven ? null : new Uint8Array(bytes).slice();
+    // a job given its bytes (no path) keeps a copy for a second attempt
+    if (!job.path && !job.retry) job.keep = new Uint8Array(bytes).slice();
+    job.dec = decodeInWorker(bytes, job.half, maxTex);
+    let r;
+    try {
+      r = await job.dec.promise;
+      RAW.workersProven = true;
+    } catch (err) {
+      if (!current()) return;
+      if (err.workerStart && spare) {
+        console.warn('raw worker failed, decoding on the main thread:', err.message);
+        RAW.workersOK = false;
+        job.dec = null;
+        finish(job.resolve, await decodeRawHere(spare, job.half, maxTex));
+        return;
+      }
+      RAW.workersProven = true;
+      if (!job.retry && String(err.message) !== 'cancelled') {
+        // most failures here are memory running short while other decodes work;
+        // the same file usually decodes fine on its own
+        console.warn('raw decode failed, trying again on its own:', job.path || '(bytes)', err.message);
+        stopRaw(job);
+        job.retry = true;
+        if (job.keep) job.bytes = job.keep;
+        job.keep = null;
+        RAW.running.delete(job);
+        RAW.waiting.push(job);
+        pumpRaw();
+        return;
+      }
+      throw err;
+    }
+    job.keep = null;
+    finish(job.resolve, r);
   } catch (err) {
     finish(job.reject, err);
   }
@@ -519,40 +623,10 @@ async function runRaw(job) {
 
 /* fallback for when workers aren't available: same decode, on this thread */
 async function decodeRawHere(bytes, half, maxTex) {
-  await loadDcrawHere();
-  let meta = {};
-  try {
-    const txt = window.dcraw(bytes, { verbose: true, identify: true });
-    if (typeof txt === 'string') {
-      const g = k => (txt.match(new RegExp(k + ':\\s*(.+)')) || [, ''])[1].trim();
-      const size = /Output size:\s*(\d+)\s*x\s*(\d+)/.exec(txt);
-      meta = { camera: g('Camera'), iso: g('ISO speed'), shutter: g('Shutter'), aperture: g('Aperture'),
-        focal: g('Focal length'), timestamp: g('Timestamp'), outW: size ? +size[1] : 0, outH: size ? +size[2] : 0 };
-    }
-  } catch (e) { /* optional */ }
-  const opts = { useCameraWhiteBalance: true, use16BitLinearMode: true };
-  if (half) opts.setHalfSizeMode = true;
-  let out = window.dcraw(bytes, opts);
-  if (out && typeof out === 'object' && !(out instanceof Uint8Array)) out = Object.values(out)[0];
-  if (!out || typeof out === 'string' || out.length < 64) throw new Error('this file is not a raw image the decoder recognises');
-  const { w, h, maxv, off } = parsePPM(out);
-  if (w > maxTex || h > maxTex) throw new Error(`this frame is ${w}×${h}, larger than this GPU can hold`);
-  const rgba = new Uint16Array(w * h * 4), ONE = toHalf(1), scale = maxv === 255 ? 257 : 1;
-  const LUT = new Uint16Array(65536);
-  for (let i = 0; i < 65536; i++) LUT[i] = toHalf(i / 65535);
-  for (let k = 0, p = off; k < w * h; k++, p += 6) {
-    const o = k * 4;
-    rgba[o] = LUT[Math.min(65535, ((out[p] << 8) | out[p + 1]) * scale)];
-    rgba[o + 1] = LUT[Math.min(65535, ((out[p + 2] << 8) | out[p + 3]) * scale)];
-    rgba[o + 2] = LUT[Math.min(65535, ((out[p + 4] << 8) | out[p + 5]) * scale)];
-    rgba[o + 3] = ONE;
-  }
-  return { w, h, rgba, meta, reduced: 1 };
-}
-let _dcrawHere = null;
-function loadDcrawHere() {
-  if (window.dcraw) return Promise.resolve();
-  return _dcrawHere || (_dcrawHere = loadScript('vendor/dcraw.js'));
+  if (!window.RAWDEC) await loadScript('rawdecode.js');
+  const r = await window.RAWDEC.decode(bytes, { half, maxTex }, loadScript);
+  if (r.w > maxTex || r.h > maxTex) throw new Error(`this frame is ${r.w}×${r.h}, larger than this GPU can hold`);
+  return r;
 }
 
 /* ============================================================
@@ -662,8 +736,7 @@ async function loadPreview(im) {
 }
 
 function decodeStage(im, half, prio) {
-  // the metadata pass only needs to happen once per photo
-  const job = rawJob({ path: im.path, half, prio, skipIdentify: !!(im.meta && im.meta.outW), onBytes: b => noteExif(im, b) });
+  const job = rawJob({ path: im.path, half, prio, onBytes: b => noteExif(im, b) });
   const stage = half ? 'half' : 'full';
   job.promise.then(async r => {
     if (im.jobs[stage] === job) delete im.jobs[stage];
