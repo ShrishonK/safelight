@@ -2031,21 +2031,52 @@ async function renderThumb(im, longEdge) {
   }
 }
 
+const MOBILE_ = typeof window !== 'undefined' && !!window.MOBILE;
+/* A full-size frame in tiles, so only one tile's render targets exist at a time
+   (a phone can't hold a dozen full-size half-float targets). Each tile is developed
+   with a margin around it — further than any filter in the pipeline reaches (tone's
+   base layer, clarity, dehaze, mask feathering, the light blur) — and only its middle
+   is kept, so the tiles meet without seams. Synchronous, like the one-piece render:
+   nothing else can touch the GL state in between. */
+function developTiles(im, W, H, T, out) {
+  const O = Math.min(400, Math.max(64, Math.ceil(0.05 * Math.max(W, H))));
+  const buf = new Uint8Array((T + 2 * O) * (T + 2 * O) * 4);
+  for (let y0 = 0; y0 < H; y0 += T) for (let x0 = 0; x0 < W; x0 += T) {
+    const x1 = Math.min(W, x0 + T), y1 = Math.min(H, y0 + T);
+    const ax = Math.max(0, x0 - O), ay = Math.max(0, y0 - O), bx = Math.min(W, x1 + O), by = Math.min(H, y1 + O);
+    const tw = bx - ax, th = by - ay;
+    const R = develop(im, tw, th, [tw / W, th / H], [(ax + tw / 2) / W, (ay + th / 2) / H], true);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, R.out.fb);
+    gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, buf.subarray(0, tw * th * 4));
+    const rowB = (x1 - x0) * 4;
+    for (let y = y0; y < y1; y++) {
+      const so = ((y - ay) * tw + (x0 - ax)) * 4;
+      out.set(buf.subarray(so, so + rowB), (y * W + x0) * 4);
+    }
+  }
+}
+
 async function renderFull(im, opts) {
   const G = geom(im.s, im.w, im.h);
   let W = Math.round(G.outW), H = Math.round(G.outH);
   // the pixel cap scales with the machine, and a render target can't exceed the GPU's texture limit
-  const MAXPX = (navigator.deviceMemory || 4) >= 8 ? 60e6 : 36e6, MT = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  // a phone keeps the encoder's copy of the frame within reach of its memory
+  const MAXPX = MOBILE_ ? 26e6 : (navigator.deviceMemory || 4) >= 8 ? 60e6 : 36e6, MT = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   if (W * H > MAXPX) { const k = Math.sqrt(MAXPX / (W * H)); W = Math.round(W * k); H = Math.round(H * k); }
   if (W > MT || H > MT) { const k = Math.min(MT / W, MT / H); W = Math.floor(W * k); H = Math.floor(H * k); }
-  const R = develop(im, W, H, [1, 1], [.5, .5], true);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   // a CPU-backed canvas: the frame only goes to the encoder, so a GPU copy would be pure overhead
   const ctx = cv.getContext('2d', { willReadFrequently: true });
   const id = ctx.createImageData(W, H);
-  // read straight into the ImageData: a separate buffer was one more full-size copy
-  gl.bindFramebuffer(gl.FRAMEBUFFER, R.out.fb);
-  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(id.data.buffer));
+  // a phone (or a frame bigger than the GPU wants in one go) develops in tiles
+  const tile = opts.tileSize || (MOBILE_ ? 1536 : W * H > 40e6 ? 2048 : 0);
+  if (tile && (W > tile || H > tile)) developTiles(im, W, H, tile, new Uint8Array(id.data.buffer));
+  else {
+    const R = develop(im, W, H, [1, 1], [.5, .5], true);
+    // read straight into the ImageData: a separate buffer was one more full-size copy
+    gl.bindFramebuffer(gl.FRAMEBUFFER, R.out.fb);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(id.data.buffer));
+  }
   for (let i = 3; i < id.data.length; i += 4) id.data[i] = 255;
   ctx.putImageData(id, 0, 0);
   freeExport();

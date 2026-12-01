@@ -560,7 +560,7 @@ async function ensurePeople(im) {
     const big = figs.filter(f => f.n > pm.w * pm.h * 0.003).sort((a, b) => b.n - a.n).slice(0, 8);
     const people = [];
     let fm = null;
-    try { fm = await faceMesh(); } catch (e) { console.warn('face model unavailable; people without parts', e); }
+    try { fm = await faceMesh(); AIM.faceIssue = ''; } catch (e) { AIM.faceIssue = 'face model: ' + (e && e.message || e); console.warn('face model unavailable; people without parts', e); }
     for (const fig of big) {
       aiStatus(`Looking at person ${people.length + 1}…`);
       // the figure's box, with room for hair, in source coordinates
@@ -576,7 +576,7 @@ async function ensurePeople(im) {
         const cv = new OffscreenCanvas(cw, ch);
         cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(crop.rgba.buffer), cw, ch), 0, 0);
         const c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch; c2.getContext('2d').drawImage(cv, 0, 0);
-        try { faces = await fm.detect(c2); } catch (e) { console.warn('face mesh failed', e); }
+        try { faces = await fm.detect(c2); } catch (e) { AIM.faceIssue = 'face mesh: ' + (e && e.message || e); console.warn('face mesh failed', e); }
         faces = faces.filter(lm => {
           const c = lm[1]; if (!c) return false;
           const ax = Math.round((rect[0] + c.x * rect[2]) * pm.w), ay = Math.round((rect[1] + c.y * rect[3]) * pm.h);

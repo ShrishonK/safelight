@@ -236,6 +236,40 @@
     im.s = defaults(); A.selMask = -1; rebuildMasks();
   }
 
+  // export in tiles (the iPhone app, and very large frames): seamless and the same as one piece
+  {
+    const W6 = 1200, H6 = 900, h6 = new Uint16Array(W6 * H6 * 4);
+    let sd = 11; const rn = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+    for (let y = 0; y < H6; y++) for (let x = 0; x < W6; x++) {
+      const q = (y * W6 + x) * 4, g = 0.02 + 0.6 * Math.pow((x / W6) * (0.4 + 0.6 * y / H6), 1.5) * (1 + 0.15 * (rn() - 0.5)) + (((x >> 5) + (y >> 5)) % 2 ? 0.03 : 0);
+      h6[q] = toHalf(g * 1.05); h6[q + 1] = toHalf(g); h6[q + 2] = toHalf(g * 0.9); h6[q + 3] = ONE;
+    }
+    const im6 = imageFromLinear('tiles', W6, H6, h6, {});
+    A.imgs.push(im6); selectImage(A.imgs.length - 1); await sleep(100);
+    const R = MASKMODEL;
+    const rad = Object.assign(R.newComp('radial', 'add', { cx: .4, cy: .5, rx: .25, ry: .3, ang: 0, feather: 60 }), { space: 'src' });
+    im6.s = Object.assign(defaults(), { clarity: .5, dehaze: .4, texture: .4, highlights: -.5, shadows: .4,
+      masks: [R.newMask('m', [rad], Object.assign(defMaskAdj(), { exposure: .7, clarity: .6, dehaze: .3 }))] });
+    im6.s.masks[0].feather = 40;
+    uploadLUT();
+    const whole = new Uint8Array(W6 * H6 * 4);
+    let Rw = develop(im6, W6, H6, [1, 1], [.5, .5], true);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, Rw.out.fb); gl.readPixels(0, 0, W6, H6, gl.RGBA, gl.UNSIGNED_BYTE, whole);
+    const tiled = new Uint8Array(W6 * H6 * 4);
+    developTiles(im6, W6, H6, 300, tiled);
+    freeExport();
+    let mx = 0, sum = 0, n = 0, seam = 0;
+    for (let i = 0; i < whole.length; i += 4) for (let c = 0; c < 3; c++) { const d = Math.abs(whole[i + c] - tiled[i + c]); mx = Math.max(mx, d); sum += d; n++; }
+    // the largest jump across a tile boundary compared with the same spot one pixel inside
+    for (let y = 1; y < H6 - 1; y++) for (const x of [300, 600, 900]) {
+      const a = (y * W6 + x - 1) * 4, b = (y * W6 + x) * 4;
+      seam = Math.max(seam, Math.abs(Math.abs(tiled[a + 1] - tiled[b + 1]) - Math.abs(whole[a + 1] - whole[b + 1])));
+    }
+    check('A tiled export matches the one-piece render', mx <= 4 && sum / n < 0.6, `max ${mx}, mean ${(sum / n).toFixed(3)} levels`);
+    check('Tiles meet without a seam', seam <= 3, `largest extra step ${seam}`);
+    A.imgs.splice(A.imgs.indexOf(im6), 1); selectImage(A.imgs.indexOf(im));
+  }
+
   // manual mask tools (Phase 3), on a red | blue frame
   {
     const W3 = 200, H3 = 100, h3 = new Uint16Array(W3 * H3 * 4);
