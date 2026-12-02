@@ -142,7 +142,10 @@ look (Neutral, Vivid, Portrait, Landscape, Matte, Monochrome), any 3D LUT you im
 or a **Camera Matching** profile fitted to your camera's own JPEG look from one of its raws.
 **Amount** runs 0–200. White balance has **As Shot**, **Auto** and an eyedropper (**W**).
 Highlights, Shadows, Whites and Blacks are regional: they move a smooth, edge-aware base layer
-and leave fine detail alone, so a −100 Highlights keeps the clouds. Texture works on fine
+and leave fine detail alone, so a −100 Highlights keeps the clouds. Shadows +100 lifts a tone two
+stops under middle grey by about a stop and barely moves grey itself; Blacks reaches from the
+black point up into the lower shadows (+100 lifts the darkest tones about 2.4 stops, −100 sinks
+them about 3). A mask's sliders use the same curves on the area it covers. Texture works on fine
 detail, Clarity on larger shapes, Dehaze uses a dark-channel haze model, and Vibrance protects
 skin. Tone and presence sliders read −100 to +100; hover a slider and scroll to adjust it.
 
