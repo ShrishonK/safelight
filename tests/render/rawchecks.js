@@ -60,6 +60,24 @@
     let c = ''; try { await p; } catch (e) { c = e.message; }
     check('raw: a cancelled decode stops and frees its share', c === 'cancelled' && GATE.used === 0, `${c} used ${GATE.used}`);
 
+    // Export for Lightroom: a raw goes out with a sidecar, a photo without a raw as a linear DNG
+    {
+      const dngRaw = await rawJob({ path: dng, half: false, prio: 0 }).promise;
+      const im = imageFromLinear('lr', dngRaw.w, dngRaw.h, dngRaw.rgba, {});
+      im.linear = true;
+      const q = readLinearRGB(im);
+      const bytes = DNGWRITE.linearDng({ w: im.w, h: im.h, rgb: q.rgb, headroomStops: q.headroomStops, xmp: LREXPORT.photoXmp(Object.assign(defaults(), { exposure: 0.5 }), {}).text });
+      if (!window.RAWDEC) await loadScript('rawdecode.js');
+      const back = await RAWDEC.decode(bytes, { half: false, maxTex: 16384 }, loadScript);
+      const mean = (r, x0, x1) => { const t = [0, 0, 0]; let n = 0; for (let y = 50; y < 200; y++) for (let x = Math.round(x0 * r.w); x < x1 * r.w; x++) { for (let c = 0; c < 3; c++) t[c] += h2f(r.rgba[(y * r.w + x) * 4 + c]); n++; } return t.map(v => v / n); };
+      const g = mean(back, .06, .27), rd = mean(back, .4, .6);
+      // one stop of headroom is stored; LibRaw ignores BaselineExposure, so values read back halved
+      check('Export for Lightroom: a linear DNG decodes to the same pixels', back.w === 384 && back.h === 256 && near(g.map(v => v * 2), [0.18, 0.18, 0.18], 0.01) && near(rd.map(v => v * 2), [0.40, 0.08, 0.05], 0.015), `grey ${fmt(g.map(v => v * 2))}, red ${fmt(rd.map(v => v * 2))}`);
+      const x = PRESETIO.parseXmp(PRESETIO.xmpFromBinary(bytes));
+      check('Export for Lightroom: the edits ride inside the DNG', x && x.Exposure2012 === '+0.5', x && x.Exposure2012);
+      gl.deleteTexture(im.tex);
+    }
+
     for (const s of (typeof SAMPLES !== 'undefined' ? SAMPLES : [])) {
       const t0 = performance.now();
       try {

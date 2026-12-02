@@ -10,7 +10,8 @@
 const TAGS = {
   0x010F: 'make', 0x0110: 'model', 0x829A: 'shutter', 0x829D: 'aperture',
   0x8827: 'iso', 0x8833: 'isoAlt', 0x920A: 'focal', 0x9003: 'date', 0x9004: 'dateAlt',
-  0xA434: 'lens', 0x9204: 'bias', 0x9207: 'metering', 0xA402: 'expMode', 0x8822: 'progMode'
+  0xA434: 'lens', 0x9204: 'bias', 0x9207: 'metering', 0xA402: 'expMode', 0x8822: 'progMode',
+  0x0112: 'orientation'
 };
 
 function parseExif(bytes) {

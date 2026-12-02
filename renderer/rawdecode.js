@@ -220,5 +220,22 @@
     }
   }
 
-  G.RAWDEC = { decode, toHalf, metaFrom };
+  /* what a Lightroom export needs to know about a raw without decoding it:
+     the camera's as-shot white balance and colour matrix, and how it's turned */
+  async function info(bytes, load) {
+    const M = await libraw(load);
+    const lr = new M.LibRaw();
+    try {
+      lr.open(bytes, { useCameraWb: true });
+      const md = lr.metadata(true) || {};
+      const cd = md.color_data || {};
+      const arr = v => v ? Array.from(v, x => (x && typeof x === 'object') ? Array.from(x, Number) : Number(x)) : null;
+      return { camMul: arr(cd.cam_mul), camXyz: arr(cd.cam_xyz), flip: md.flip | 0, width: md.width, height: md.height, make: md.camera_make, model: md.camera_model };
+    } finally {
+      try { lr.free && lr.free(); } catch (e) { }
+      try { lr.delete && lr.delete(); } catch (e) { }
+    }
+  }
+
+  G.RAWDEC = { decode, info, toHalf, metaFrom };
 })(self);

@@ -432,7 +432,7 @@ function buildMaskAdjust(host, m) {
     const G = MASKMODEL.GRADE_SPEC;
     const showRange = () => {
       cgHost.innerHTML = '';
-      for (const r of G.filter(r => r[0].startsWith(ADJUI.cg))) sl(cgHost, r[0], r[1].replace(/^\S+ /, ''), r[2], r[3], r[4], r[5], r[6], A_, 'mask');
+      for (const r of G.filter(r => r[0].startsWith(ADJUI.cg))) { const lb = r[1].replace(/^\S+ /, ''); sl(cgHost, r[0], lb[0].toUpperCase() + lb.slice(1), r[2], r[3], r[4], r[5], r[6], A_, 'mask'); }
     };
     [['sh', 'Shadows'], ['mi', 'Midtones'], ['hi', 'Highlights']].forEach(([k, l]) => {
       const c = document.createElement('div'); c.className = 'chip' + (ADJUI.cg === k ? ' on' : ''); c.textContent = l;
@@ -442,6 +442,11 @@ function buildMaskAdjust(host, m) {
     showRange();
     const bal = G.find(r => r[0] === 'cgBal');
     sl(host, bal[0], bal[1], bal[2], bal[3], bal[4], bal[5], bal[6], A_, 'mask');
+    // colour mixer: the photo's eight colours, inside this mask only
+    host.insertAdjacentHTML('beforeend', '<div class="hint mhead">Color mixer</div>');
+    const mixHost = document.createElement('div'); host.append(mixHost);
+    const arr = k => () => m.adj[k] || (m.adj[k] = new Array(8).fill(0));
+    mixerUI(mixHost, { H: arr('mixH'), S: arr('mixS'), L: arr('mixL') }, 'mask', MIXUI.mask, () => rebuildMasks());
   }
   // the 1.11 multipliers, only where an old edit set them
   if (m.adj.nr !== 1 || m.adj.sharp !== 1) {
