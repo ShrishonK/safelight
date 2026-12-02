@@ -91,6 +91,25 @@
     check('Ramp stays in order with ' + JSON.stringify(set), worst > -3, 'largest step back ' + worst.toFixed(1) + ' levels');
   }
 
+  // zoomed out, a frame of fine detail averages instead of aliasing (fit view of a 24 MP photo)
+  {
+    const BW = 2400, BH = 1600, hb = new Uint16Array(BW * BH * 4), one = toHalf(1), lo = toHalf(0.02), hi = toHalf(0.5);
+    for (let y = 0; y < BH; y++) for (let x = 0; x < BW; x++) { const q = (y * BW + x) * 4, v = ((x + y) & 1) ? hi : lo; hb[q] = hb[q + 1] = hb[q + 2] = v; hb[q + 3] = one; }
+    const big = imageFromLinear('fine', BW, BH, hb, {});
+    const sw = 240, sh = 160, px = new Uint8Array(sw * sh * 4);
+    big.s = defaults();
+    let R = develop(big, sw, sh, [1, 1], [.5, .5], true);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, R.out.fb); gl.readPixels(0, 0, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, px); freeExport();
+    let s1 = 0, s2 = 0, n = 0;
+    for (let i = 0; i < sw * sh; i++) { const v = px[i * 4 + 1]; s1 += v; s2 += v * v; n++; }
+    const sd = Math.sqrt(Math.max(0, s2 / n - (s1 / n) ** 2));
+    check('Zoomed out, fine detail is averaged rather than aliased', sd < 6, `sd ${sd.toFixed(1)} levels around ${(s1 / n).toFixed(0)}`);
+    const lo2 = makeHalfTex(big.tex, BW, BH);
+    check('A full-size-only photo gets a half-size copy', lo2 && lo2.w === 1200 && lo2.h === 800);
+    if (lo2) gl.deleteTexture(lo2.tex);
+    gl.deleteTexture(big.tex);
+  }
+
   // presence
   p = render({ clarity: 1 }); const pc = render({ clarity: -1 });
   check('Clarity +100 adds midtone local contrast', stats(p, PATCH.mid).sd > b('mid').sd * 1.1, `sd ${b('mid').sd.toFixed(1)} -> ${stats(p, PATCH.mid).sd.toFixed(1)}`);

@@ -245,6 +245,13 @@ Drag any slider's **label** to scrub it; hold shift for fine steps; double-click
   brush paint, a developed thumbnail) in the app's data folder, so leaving a photo, closing the
   folder or quitting never loses a look — it's only baked into pixels when you export.
   `File → Save settings sidecar` writes a portable `.slcar` you can re-apply elsewhere.
+- Zoomed out, each screen pixel averages the photo pixels it covers (a 24 MP frame at fit size
+  is about six to one), so fine detail and grain don't alias into a pixelated look. Photos that
+  only exist at full size (a denoised `.fedr`, a JPEG) get a half-size copy for the fit view.
+- If a Subject, Sky or People mask comes back without its map, the photo is analysed again
+  when it opens, so the mask and anything subtracting it keep working.
+- `Help → Show log file` opens the folder with `safelight.log`: warnings, errors and a note
+  of each photo opened and each denoise swap. Attach it when something goes wrong.
 
 ## Layout
 
