@@ -198,6 +198,13 @@ values are translated to Safelight's sliders, so the result is close to the orig
 identical. Creative profiles (LUT-based `.xmp`) can't be used. Dragging preset files onto the window
 installs them too.
 
+Masks travel in presets. Gradients and range masks go as they are; **Subject**, **Background**,
+**Sky**, **Landscape** and **People** masks go as the question ("the subject"), so when the preset
+lands on another photo Safelight finds that photo's own subject (or sky, or people) and applies the
+mask's settings to it straight away. Pasting settings does the same. Brushed masks and Objects
+(picked with a click on one photo) stay with their photo. Applying a second preset replaces the
+masks the first one brought; masks you made yourself are kept.
+
 **Getting through a shoot** — filmstrip on the left, arrow keys to move, `⌥⌘C` / `⌥⌘V` to copy
 settings between frames, `⇧1`–`⇧9` to save a look and `1`–`9` to apply it. Presets survive
 restarts. Export one photo with a save dialog, or the whole roll into a folder.

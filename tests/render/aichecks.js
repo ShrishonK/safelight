@@ -82,6 +82,26 @@
     const redrawn = MGPU.lastRedrawn; S().masks[si].comps[0].p.refine = true; renderNow(true);
     check('Refine edges is part of the mask\'s shape (turning it off redraws the layer)', redrawn === true);
 
+    // a preset carries the Subject mask as a question and asks it again of the next photo
+    {
+      S().masks[idx('Subject')].adj.exposure = 1;
+      const pre = presetFromCurrent('Subject pop');
+      const tools = pre.settings.masks.flatMap(m => m.comps.map(c => c.tool));
+      check('A preset keeps the Subject mask (not Objects or paint)', tools.includes('ai.subject') && !tools.includes('ai.object') && !tools.includes('brush'), tools.join(' '));
+      const two = await photo('astronaut.png');                 // the same picture, never analysed
+      check('The new photo has no subject map yet', !haveMap(two, 'ai:subject'));
+      const t0 = performance.now();
+      applyPreset(pre);
+      while (!haveMap(two, 'ai:subject') && performance.now() - t0 < 180000) await sleep(250);
+      await sleep(300);
+      const si2 = S().masks.findIndex(m => m.name === 'Subject');
+      check('Applying it finds this photo\'s subject and applies the mask\'s settings', si2 >= 0 && S().masks[si2].fromPreset && S().masks[si2].adj.exposure === 1 && cov(si2, .45, .25) > .9 && cov(si2, .92, .12) < .1,
+        `${Math.round(performance.now() - t0)} ms, mask ${si2}`);
+      const n = S().masks.length;
+      applyPreset(pre); await sleep(300);
+      check('Applying it again replaces its masks instead of stacking them', S().masks.length === n, `${n} -> ${S().masks.length}`);
+    }
+
     const rocket = await photo('rocket.png');
     await aiCreate('ai.sky');
     check('Sky covers the sky and not the ground', cov(0, .5, .15) > .9 && cov(0, .5, .97) < .1, `sky ${(rocket.aiCover.sky * 100).toFixed(0)}% of the frame`);

@@ -53,8 +53,12 @@ float fHi(float e, float a){
   float s = a<0. ? 1.0+0.6*max(e-WE,0.) : 0.62*(1.-0.6*ss(WE-0.4,WE+1.0,e));
   return e + a*w*s;
 }
-float fSh(float e, float a){ if(a==0.) return e; return e + a*(1.-ss(-4.6,-0.2,e))*ss(-9.5,-6.0,e)*(a>0.?1.45:1.1); }
-float fBl(float e, float a){ if(a==0.) return e; return e + a*(1.-ss(-6.8,-2.6,e))*ss(-11.,-8.,e)*(a>0.?1.3:1.6); }
+// Shadows: strongest 4-6 stops under middle grey, reaching up into the lower midtones
+// (about +1 stop at 2 stops under grey) and fading out just above grey
+float fSh(float e, float a){ if(a==0.) return e; return e + a*(1.-ss(-4.5,0.8,e))*ss(-11.,-6.5,e)*(a>0.?2.0:1.4); }
+// Blacks: the black point and the darkest tones, everything from ~1 stop under the
+// Shadows range down; +100 lifts them about 2.4 stops, -100 sinks them about 3
+float fBl(float e, float a){ if(a==0.) return e; return e + a*(1.-ss(-6.0,-1.2,e))*(a>0.?2.4:3.0); }
 `;
 
 /* reduced-size prep: log brightness and the dark channel relative to the airlight */

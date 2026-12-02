@@ -68,6 +68,20 @@
   check('Shadows +100 leaves highlights alone', Math.abs(stats(p, PATCH.bright).mean - b('bright').mean) < 4);
   p = render({ whites: -1 }); check('Whites -100 pulls the top end down', stats(p, PATCH.bright).mean < b('bright').mean - 5);
   p = render({ blacks: -1 }); check('Blacks -100 deepens the darkest tones', stats(p, PATCH.dark).mean < b('dark').mean - 2);
+  // strength along the ramp (display levels at a given linear input), so the sliders do as much as Lightroom's
+  {
+    const at = (px, lin) => { const x = Math.round(Math.log(lin / 0.001) / Math.log(4000) * (W - 1)); return L(px, (32 * W + x) * 4); };
+    const r0 = render(), rs = render({ shadows: 1 }), rb = render({ blacks: -1 }), rB = render({ blacks: 1 }), rsn = render({ shadows: -1 });
+    const t = lin => `${at(r0, lin).toFixed(0)}`;
+    check('Shadows +100 lifts a tone two stops under grey by about a stop', at(rs, 0.045) > at(r0, 0.045) * 1.3 && at(rs, 0.0225) > at(r0, 0.0225) * 1.6,
+      `${t(0.0225)}→${at(rs, 0.0225).toFixed(0)}, ${t(0.045)}→${at(rs, 0.045).toFixed(0)}`);
+    check('Shadows +100 barely moves middle grey', Math.abs(at(rs, 0.18) - at(r0, 0.18)) < 12, `${t(0.18)}→${at(rs, 0.18).toFixed(0)}`);
+    check('Shadows -100 darkens the lower midtones', at(rsn, 0.045) < at(r0, 0.045) - 8, `${t(0.045)}→${at(rsn, 0.045).toFixed(0)}`);
+    check('Blacks -100 sinks the darkest tones toward black', at(rb, 0.01) < at(r0, 0.01) * 0.45 && at(rb, 0.0225) < at(r0, 0.0225) - 8,
+      `${t(0.01)}→${at(rb, 0.01).toFixed(0)}, ${t(0.0225)}→${at(rb, 0.0225).toFixed(0)}`);
+    check('Blacks +100 lifts the darkest tones', at(rB, 0.003) > at(r0, 0.003) + 15, `${t(0.003)}→${at(rB, 0.003).toFixed(0)}`);
+    check('Blacks leaves middle grey alone', Math.abs(at(rb, 0.18) - at(r0, 0.18)) < 2 && Math.abs(at(rB, 0.18) - at(r0, 0.18)) < 2);
+  }
 
   // no tone inversion along the ramp, even with everything at an extreme
   for (const set of [{ highlights: -1, whites: -1 }, { highlights: -1, shadows: 1, whites: -1, blacks: -1, clarity: 0.5 }, { highlights: 1, whites: 1, shadows: -1, blacks: 1 }]) {
@@ -171,8 +185,10 @@
     check('Local Shadows matches the global slider', Math.abs(mean(a, 'dark') - mean(g, 'dark')) < 3, `local ${mean(a, 'dark').toFixed(1)}, global ${mean(g, 'dark').toFixed(1)}`);
     a = render({ masks: [mask({ whites: -1 })] });
     check('Local Whites pulls the top end down', mean(a, 'bright') < b('bright').mean - 5);
-    a = render({ masks: [mask({ blacks: -1 })] });
-    check('Local Blacks deepens the darkest tones', mean(a, 'dark') < b('dark').mean - 2);
+    a = render({ masks: [mask({ blacks: -1 })] }); g = render({ blacks: -1 });
+    check('Local Blacks deepens the darkest tones, as much as the global slider', mean(a, 'dark') < b('dark').mean * 0.6 && Math.abs(mean(a, 'dark') - mean(g, 'dark')) < 3, `${b('dark').mean.toFixed(1)} -> ${mean(a, 'dark').toFixed(1)} (global ${mean(g, 'dark').toFixed(1)})`);
+    a = render({ masks: [mask({ blacks: 1 })] });
+    check('Local Blacks +100 lifts a dark area', mean(a, 'dark') > b('dark').mean + 10, `${b('dark').mean.toFixed(1)} -> ${mean(a, 'dark').toFixed(1)}`);
     a = render({ masks: [mask({ clarity: 1 })] });
     check('Local Clarity adds midtone local contrast', stats(a, PATCH.mid).sd > b('mid').sd * 1.1, `sd ${b('mid').sd.toFixed(1)} -> ${stats(a, PATCH.mid).sd.toFixed(1)}`);
     a = render({ masks: [mask({ texture: 1 })] });

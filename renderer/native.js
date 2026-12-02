@@ -428,10 +428,17 @@ function presetLib() {
 function savePresetLib() { N.storeSet({ presetLib: PREFS.presetLib || [] }); }
 const groupOf = p => p.builtin ? 'Built in' : (p.group || MY_GROUP);
 
-/* Mask components tied to this photo's pixels — paint, AI results — don't travel
-   in a preset; gradients and range masks do. A mask left with nothing is dropped. */
-const PHOTO_TOOLS = new Set(['bitmap', 'brush', 'ai.subject', 'ai.background', 'ai.sky', 'ai.object', 'ai.person', 'ai.landscape']);
-const isPhotoMask = m => (m.comps || []).some(c => PHOTO_TOOLS.has(c.tool));
+/* What a preset can carry. Gradients and range masks travel as they are. Subject,
+   Background, Sky, Landscape and People travel as the question ("the subject"):
+   the photo they land on is analysed again and gets its own map (aimasks.js
+   aiRefreshMaps). Paint and Objects (a click on one photo's pixels) can't travel;
+   a mask left with nothing is dropped. */
+const PHOTO_TOOLS = new Set(['bitmap', 'brush', 'ai.object']);
+const REDO_TOOLS = new Set(['ai.subject', 'ai.background', 'ai.sky', 'ai.person', 'ai.landscape']);
+/* masks a preset leaves alone on the photo it lands on: anything with paint or an
+   object in it, and AI masks you made yourself. Masks that came with an earlier
+   preset are that preset's look, and the new preset replaces them. */
+const isPhotoMask = m => (m.comps || []).some(c => PHOTO_TOOLS.has(c.tool) || (REDO_TOOLS.has(c.tool) && !m.fromPreset));
 function portableMasks(masks) {
   return (masks || []).map(m => Object.assign({}, m, { comps: (m.comps || []).filter(c => !PHOTO_TOOLS.has(c.tool)) }))
     .filter(m => m.comps.some(c => c.tool !== 'ref'));
@@ -450,7 +457,7 @@ function reidMasks(masks) {
 function presetFromCurrent(name, group, notes) {
   const s = JSON.parse(JSON.stringify(S()));
   GEOM_KEYS.forEach(k => delete s[k]);
-  s.masks = portableMasks(s.masks);
+  s.masks = portableMasks(s.masks).map(m => { delete m.fromPreset; return m; });
   return { app: 'safelight', kind: 'preset', version: 1, name, group: group || '', notes: notes || '', settings: s };
 }
 
@@ -492,7 +499,8 @@ function presetResult(im, p) {
     return next;
   }
   next = Object.assign(defaults(), incoming, keep);
-  next.masks = reidMasks(portableMasks(MASKMODEL.migrateMasks(next.masks || []))).map(m => Object.assign(m, { adj: Object.assign(defMaskAdj(), m.adj) }));
+  next.masks = reidMasks(portableMasks(MASKMODEL.migrateMasks(next.masks || [])))
+    .map(m => Object.assign(m, { adj: Object.assign(defMaskAdj(), m.adj), fromPreset: true }));
   next.masks = next.masks.concat(painted).slice(0, MAXM);
   return next;
 }
@@ -514,6 +522,12 @@ function applyPreset(p) {
   A.showMask = false;
   syncAll(); rebuildMasks(); requestRender(true);
   toast(p.name);
+  presetAIMaps(im);
+}
+/* a preset's Subject / Sky / People masks: find them in this photo, then show the result */
+function presetAIMaps(im) {
+  if (typeof aiRefreshMaps !== 'function' || !aiMapsNeeded(im).length) return null;
+  return aiRefreshMaps(im).catch(e => console.warn('preset AI masks', e));
 }
 
 /* add presets to the library, replacing any with the same name in the same group */
