@@ -716,6 +716,37 @@ async function aiCreate(kind, op) {
   } catch (e) { aiFail('Could not make that mask', e); }
 }
 
+/* ---------- masks that arrive from a preset or a paste ----------
+   They name the AI maps they use (ai:subject, ai:segA, ai:p1A…) but this photo
+   may not have made them yet: run each analysis they need, then redraw, so the
+   mask's settings land on this photo's own subject, sky or people. */
+const AI_REDO = { 'ai.subject': ensureSubject, 'ai.background': ensureSubject, 'ai.sky': ensureSeg, 'ai.landscape': ensureSeg, 'ai.person': ensurePeople };
+function aiMapsNeeded(im) {
+  const out = [];
+  for (const m of (im && im.s && im.s.masks) || []) for (const c of m.comps || [])
+    if (AI_REDO[c.tool] && c.p && c.p.key && !haveMap(im, c.p.key)) out.push(c);
+  return out;
+}
+async function aiRefreshMaps(im) {
+  const need = aiMapsNeeded(im);
+  if (!need.length) return { ran: 0, empty: [] };
+  const fns = [...new Set(need.map(c => AI_REDO[c.tool]))];
+  const failed = [];
+  for (const fn of fns) {
+    try { await fn(im); } catch (e) { failed.push(String(e && e.message || e)); console.warn('preset mask analysis failed', e); }
+  }
+  aiStatus(null);
+  // what still has no map: a Person 2 in a photo of one person, or an analysis that failed
+  const empty = [...new Set(aiMapsNeeded(im).map(c => (c.p && c.p.label) || AI_NAMES[c.tool] || c.tool))];
+  if (im === IM()) {
+    rebuildMasks(); requestRender(true);
+    if (failed.length) toast('Could not redo the AI masks: ' + failed[0]);
+    else if (empty.length) toast('Not in this photo: ' + empty.join(', '));
+  }
+  return { ran: fns.length, empty, failed };
+}
+const AI_NAMES = { 'ai.subject': 'Subject', 'ai.background': 'Background', 'ai.sky': 'Sky', 'ai.landscape': 'Landscape', 'ai.person': 'Person' };
+
 /* ---------- pickers (People, Landscape) ---------- */
 function pickerHost() { return document.getElementById('aiPick'); }
 function closePicker() { const h = pickerHost(); if (h) { h.innerHTML = ''; h.classList.remove('on'); } }

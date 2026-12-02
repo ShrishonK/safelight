@@ -2179,6 +2179,8 @@ function pasteSettings() {
   A.selMask = im.s.masks.length ? 0 : -1;
   syncAll(); rebuildMasks(); requestRender(true);
   toast('Settings pasted');
+  // pasted Subject / Sky / People masks find their own in this photo
+  if (typeof presetAIMaps === 'function') presetAIMaps(im);
 }
 function resetAll() {
   if (A.cur < 0) return;
@@ -2232,6 +2234,7 @@ function wireKeys() {
         else im.s = Object.assign(defaults(), JSON.parse(JSON.stringify(A.presets[slot])), keep);
         A.selMask = im.s.masks.length ? 0 : -1;
         syncAll(); rebuildMasks(); requestRender(true); toast('Preset ' + slot);
+        if (typeof presetAIMaps === 'function') presetAIMaps(im);
       }
     }
   });
