@@ -181,6 +181,7 @@ function photoEntrySync(path, name) {
 
 async function openPath(path, name) {
   const im = await photoEntry(path, name);
+  console.log('[safelight] open', path, '| kind', im.kind, '| masks', (im.s.masks || []).length, '| saved maps', Object.keys(im.bitmapData || {}).join(',') || 'none', im.meta && im.meta.denoised ? '| denoised' : '');
   selectImage(A.imgs.indexOf(im));
   return im;
 }
@@ -256,7 +257,7 @@ async function reloadPixels(im, pixels) {
     }
     if (!alive(im)) { gl.deleteTexture(x.tex); return; }
     if (x.meta) noteMeta(im, x.meta);
-    if (im.texLo) { gl.deleteTexture(im.texLo); im.texLo = null; im.texLoBytes = 0; }
+    if (im.texLo) { gl.deleteTexture(im.texLo); im.texLo = null; im.texLoBytes = 0; im.texLoW = 0; }
     if (im.tex) gl.deleteTexture(im.tex);
     im.tex = null; im.texBytes = 0; im.stage = 'cold';
     installTexture(im, x.tex, x.w, x.h, 'full', x.w * x.h * 8);
@@ -284,7 +285,7 @@ function texBytes(im) { return (im.tex ? im.texBytes || 0 : 0) + (im.texLo ? im.
 function dropTextures(im) {
   if (im.tex) gl.deleteTexture(im.tex);
   if (im.texLo) gl.deleteTexture(im.texLo);
-  im.tex = null; im.texLo = null; im.texBytes = 0; im.texLoBytes = 0;
+  im.tex = null; im.texLo = null; im.texBytes = 0; im.texLoBytes = 0; im.texLoW = 0;
   if (im.path) im.stage = 'cold';
 }
 
@@ -294,7 +295,7 @@ function dropFull(im) {
   const freed = im.texBytes;
   gl.deleteTexture(im.tex);
   im.tex = im.texLo; im.texBytes = im.texLoBytes;
-  im.texLo = null; im.texLoBytes = 0;
+  im.texLo = null; im.texLoBytes = 0; im.texLoW = 0;
   im.stage = 'half';
   return freed;
 }
@@ -368,6 +369,29 @@ async function jpegToCanvasSource(bytes, orientation, maxEdge) {
   return c;
 }
 
+/* A photo that only arrives at full size (a denoised .fedr, a JPEG) gets a half-size
+   copy made on the GPU, like the half-size decode a raw has: at fit size the view
+   reads that instead of a 24 MP texture, which is faster and doesn't alias. */
+function makeHalfTex(src, w, h) {
+  if (!floatOK || typeof PROG === 'undefined' || !PROG.half) return null;
+  const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1);
+  const t = storageTex(gl.RGBA16F, hw, hh);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(t); return null;
+  }
+  gl.viewport(0, 0, hw, hh);
+  const u = use(PROG.half);
+  gl.uniform1i(u.uTex, tex(0, src));
+  gl.uniform2f(u.uK, hw * 2 / w, hh * 2 / h);
+  draw();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(fb);
+  return { tex: t, w: hw, h: hh };
+}
+
 function installTexture(im, tex, w, h, stage, bytes) {
   const cur = im === IM();
   const oldW = im.w;
@@ -381,6 +405,10 @@ function installTexture(im, tex, w, h, stage, bytes) {
   im.tex = tex; im.texBytes = bytes;
   im.w = w; im.h = h;
   im.stage = stage;
+  if (stage === 'full' && !im.texLo && w * h > 6e6) {
+    const lo = makeHalfTex(tex, w, h);
+    if (lo) { im.texLo = lo.tex; im.texLoBytes = lo.w * lo.h * 8; im.texLoW = lo.w; }
+  } else if (stage === 'full' && im.texLo && !im.texLoW) im.texLoW = Math.round(w / 2);
   im.linear = stage !== 'preview' && im.kind !== 'std';
   im.lastUsed = performance.now();
   if (cur && !A.view.fit && oldW > 1) A.view.zoom *= oldW / w;
@@ -388,6 +416,17 @@ function installTexture(im, tex, w, h, stage, bytes) {
     if (RANK[wt.stage] <= RANK[stage]) { im.waiters.splice(im.waiters.indexOf(wt), 1); wt.resolve(im); }
   }
   if (im.bitmapData && !(im.bitmaps && Object.keys(im.bitmaps).length)) warmBrushes(im);
+  // a Subject / Sky / People mask whose map didn't come back with the edit (lost, or
+  // saved by an older version) is worked out again, so the mask and anything that
+  // subtracts it keep working
+  if (stage === 'full' && cur && !im._aiHealed && typeof aiMapsNeeded === 'function') {
+    Promise.resolve(im.bitmapRestore).then(() => {
+      if (im !== IM() || im._aiHealed || !aiMapsNeeded(im).length) return;
+      im._aiHealed = true;
+      console.warn('AI maps missing on', im.path, aiMapsNeeded(im).map(c => c.p.key));
+      aiRefreshMaps(im);
+    }).catch(() => { });
+  }
   if (cur) {
     requestRender(true);
     if (typeof updateCapture === 'function') updateCapture();

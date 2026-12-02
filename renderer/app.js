@@ -584,6 +584,8 @@ uniform sampler2D uSrc;
 uniform vec2 uSrcSize, uOutSize, uVS, uVO, uCenter;
 uniform mat2 uM;
 uniform float uSrcLinear, uTemp, uTint, uExp;
+uniform vec2 uPix;      // photo pixels under one output pixel, along each axis
+uniform int uSS;        // taps per axis: a zoomed-out view averages what it covers instead of skipping pixels
 in vec2 v; out vec4 o;
 void main(){
   vec2 iuv = (v-0.5)*uVS + uVO;
@@ -592,7 +594,18 @@ void main(){
   vec2 uv = sp/uSrcSize;
   vec3 c;
   if(any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)))) { o=vec4(0.,0.,0.,1.); return; }
-  vec4 t = texture(uSrc, uv);
+  vec4 t;
+  if(uSS <= 1) t = texture(uSrc, uv);
+  else {
+    t = vec4(0.);
+    float n = float(uSS);
+    for(int j=0;j<4;j++){ if(j>=uSS) break;
+      for(int i=0;i<4;i++){ if(i>=uSS) break;
+        vec2 d = (vec2(float(i),float(j))+0.5)/n - 0.5;
+        t += texture(uSrc, clamp((uCenter + uM*(q + d*uPix))/uSrcSize, vec2(0.), vec2(1.)));
+      } }
+    t /= n*n;
+  }
   c = uSrcLinear>0.5 ? max(t.rgb,0.) : s2l(t.rgb);
   c *= wbGain(uTemp,uTint);
   c *= exp2(uExp);
@@ -618,6 +631,12 @@ const FS_DS = `#version 300 es
 ${COMMON}
 uniform sampler2D uTex; in vec2 v; out vec4 o;
 void main(){ o = texture(uTex,v); }`;
+
+/* ---------- half size: each texel the mean of a 2x2 block (one bilinear tap at its centre) ---------- */
+const FS_HALF = `#version 300 es
+${COMMON}
+uniform sampler2D uTex; uniform vec2 uK; in vec2 v; out vec4 o;
+void main(){ o = texture(uTex, v*uK); }`;
 
 /* ---------- display ---------- */
 const FS_SHOW = `#version 300 es
@@ -1028,6 +1047,7 @@ function initGL() {
   PROG.blur = compile(VS, FS_BLUR);
   PROG.final = compile(VS, FS_FINAL.replace('/*TONE_GLSL*/', typeof TONE_GLSL === 'string' ? TONE_GLSL : FALLBACK_TONE_GLSL));
   PROG.ds = compile(VS, FS_DS);
+  PROG.half = compile(VS, FS_HALF);
   PROG.show = compile(VS_FLIP, FS_SHOW);
   if (typeof toneInit === 'function') toneInit();
   if (typeof maskGpuInit === 'function') maskGpuInit();
@@ -1154,6 +1174,14 @@ function develop(im, vw, vh, VS_, VO_, forExport, tag) {
   gl.uniform1f(u.uSrcLinear, im.linear ? 1 : 0);
   gl.uniform1f(u.uTemp, s.temp); gl.uniform1f(u.uTint, s.tint);
   gl.uniform1f(u.uExp, s.exposure);
+  {
+    // how many photo pixels one output pixel covers; bilinear filtering already
+    // averages about two texels, so past that the pass takes a grid of taps
+    const px = VS_[0] * G.outW / vw, py = VS_[1] * G.outH / vh;
+    const texel = srcTex === im.texLo && im.texLoW ? im.w / im.texLoW : srcTex === im.texLo ? 2 : 1;
+    gl.uniform2f(u.uPix, px, py);
+    gl.uniform1i(u.uSS, Math.max(1, Math.min(4, Math.ceil(Math.max(px, py) / texel / 2 - 0.01))));
+  }
   draw();
 
   // regional tone, dehaze, clarity (tone.js)

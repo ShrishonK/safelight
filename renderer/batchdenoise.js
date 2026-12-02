@@ -429,6 +429,7 @@ async function bdRun() {
 /* ---------- the swap ---------- */
 function bdSwapped(raw, fedr, original, pixels, head) {
   const name = bdBase(fedr);
+  console.log('[safelight] denoise swap', raw, '->', fedr, '| folder', FOLDER.dir, '| on screen', IM() && IM().path);
   // the strip keeps the camera's preview until the denoised file has a thumbnail of its own
   const thumbURL = THUMBS.get(raw);
   const moved = rekeyPhoto(raw, fedr, name, pixels);
@@ -437,7 +438,10 @@ function bdSwapped(raw, fedr, original, pixels, head) {
   if (thumbURL) fetch(thumbURL).then(r => r.arrayBuffer()).then(b => N.thumbPut(fedr, new Uint8Array(b))).catch(() => { });
 
   const dir = raw.slice(0, Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\')));
-  if (FOLDER.dir === dir) {
+  // the open folder may be spelled differently (a trailing slash, / for \, a drive letter's case):
+  // what matters is whether its list holds the file
+  const here = FOLDER.dir === dir || FOLDER.files.some(f => f.path === raw);
+  if (here) {
     for (const f of FOLDER.files) if (f.path === raw) { f.path = fedr; f.name = name; }
     if (original && !FOLDER.folders.some(f => f.path === original.slice(0, original.length - bdBase(original).length - 1))) {
       const od = original.slice(0, original.length - bdBase(original).length - 1);
@@ -447,11 +451,15 @@ function bdSwapped(raw, fedr, original, pixels, head) {
     if (typeof _pathKey !== 'undefined') _pathKey = '';
     if (typeof CULL !== 'undefined' && CULL.picks.has(raw)) { CULL.picks.delete(raw); CULL.picks.add(fedr); savePicks(); }
     sortFiles();
+    console.log('[safelight] strip after swap: position', FOLDER.files.findIndex(f => f.path === fedr), 'of', FOLDER.files.length, '| sort', typeof SORT !== 'undefined' ? SORT : '?', '| cull', typeof CULL !== 'undefined' && CULL.on ? CULL.filter : 'off');
     const strip = document.getElementById('strip');
     const top = strip ? strip.scrollTop : 0;
     renderFolder();
     if (strip) strip.scrollTop = top;
-  } else if (typeof CULL !== 'undefined' && CULL.stored[dir]) {
+  } else {
+    console.warn('[safelight] denoised photo is not in the open folder', dir, 'vs', FOLDER.dir);
+  }
+  if (!here && typeof CULL !== 'undefined' && CULL.stored[dir]) {
     CULL.stored[dir] = CULL.stored[dir].map(p => p === raw ? fedr : p);
     N.storeSet({ cullPicks: CULL.stored });
   }

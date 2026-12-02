@@ -58,6 +58,15 @@ function createWindow() {
     }
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  // warnings, errors and "[safelight]" notes from the window go to a log file (Help > Show log file)
+  win.webContents.on('console-message', (e, level, message, line, sourceId) => {
+    const lv = typeof e.level === 'string' ? e.level : ['verbose', 'info', 'warning', 'error'][level] || 'info';
+    const msg = typeof e.message === 'string' ? e.message : message;
+    const src = (typeof e.sourceId === 'string' ? e.sourceId : sourceId) || '', ln = typeof e.lineNumber === 'number' ? e.lineNumber : line;
+    if (/GL Driver Message|GPU stall due to ReadPixels/.test(String(msg))) return;
+    if (lv === 'warning' || lv === 'error' || /^\[safelight\]/.test(String(msg))) logLine(lv, String(msg) + (src && lv === 'error' ? `  (${path.basename(src)}:${ln})` : ''));
+  });
+  win.webContents.on('render-process-gone', (_e, d) => logLine('error', 'window process gone: ' + JSON.stringify(d)));
   win.once('ready-to-show', () => {
     win.show();
     if (queued.length) { send('open-files', queued); queued = []; }
@@ -68,6 +77,18 @@ function createWindow() {
   win.on('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
 }
+
+/* ---------- log file ---------- */
+const LOG_FILE = () => path.join(app.getPath('userData'), 'logs', 'safelight.log');
+function logLine(level, text) {
+  try {
+    const f = LOG_FILE();
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    try { if (fs.statSync(f).size > 2e6) fs.renameSync(f, f + '.1'); } catch { }
+    fs.appendFileSync(f, `${new Date().toISOString()} ${level.padEnd(7)} ${String(text).slice(0, 4000)}\n`);
+  } catch { /* logging must never get in the way */ }
+}
+app.whenReady().then(() => logLine('info', `Safelight ${app.getVersion()} on ${process.platform} ${process.arch}, Electron ${process.versions.electron}`));
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -154,6 +175,7 @@ function buildMenu() {
     label: 'Help',
     submenu: [
       { label: 'Keyboard shortcuts', click: menuSend('help') },
+      { label: 'Show log file', click: () => { logLine('info', 'log opened from the menu'); shell.showItemInFolder(LOG_FILE()); } },
       { label: 'Open the manual', click: () => shell.openExternal('https://github.com/') }
     ]
   });

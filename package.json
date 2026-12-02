@@ -1,7 +1,7 @@
 {
   "name": "safelight",
   "productName": "Safelight",
-  "version": "1.12.3",
+  "version": "1.12.4",
   "description": "A fast raw and photo developer",
   "main": "main/main.js",
   "author": {

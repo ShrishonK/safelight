@@ -1,7 +1,7 @@
 {
   "name": "safelight-ios",
   "private": true,
-  "version": "1.12.3",
+  "version": "1.12.4",
   "description": "Safelight for iPhone: the desktop editor in a native iOS shell (Capacitor)",
   "scripts": {
     "www": "node scripts/build-www.mjs",
