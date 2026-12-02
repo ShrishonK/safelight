@@ -91,6 +91,38 @@
     check('Ramp stays in order with ' + JSON.stringify(set), worst > -3, 'largest step back ' + worst.toFixed(1) + ' levels');
   }
 
+  // a mask's colour mixer: only the chosen colour, only inside the mask
+  {
+    const CW = 128, CH = 64, hb = new Uint16Array(CW * CH * 4), one = toHalf(1);
+    for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
+      const q = (y * CW + x) * 4, blue = y < CH / 2, c = blue ? [0.03, 0.08, 0.45] : [0.45, 0.05, 0.03];
+      for (let k = 0; k < 3; k++) hb[q + k] = toHalf(c[k]); hb[q + 3] = one;
+    }
+    const cim = imageFromLinear('mixer', CW, CH, hb, {});
+    const rd = st => {
+      cim.s = Object.assign(defaults(), st);
+      const R = develop(cim, CW, CH, [1, 1], [.5, .5], true), px = new Uint8Array(CW * CH * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, R.out.fb); gl.readPixels(0, 0, CW, CH, gl.RGBA, gl.UNSIGNED_BYTE, px); freeExport();
+      // the export target keeps the picture's row order: blue (the top half) is in the first rows
+      const at = (x0, x1, blue) => { const s = [0, 0, 0]; let n = 0; for (let y = blue ? 4 : CH * .6; y < (blue ? CH * .4 : CH - 4); y++) for (let x = x0; x < x1; x++) { const i = (Math.floor(y) * CW + x) * 4; s[0] += px[i]; s[1] += px[i + 1]; s[2] += px[i + 2]; n++; } return s.map(v => v / n); };
+      return { blueIn: at(8, 48, true), blueOut: at(80, 120, true), redIn: at(8, 48, false) };
+    };
+    const lin = Object.assign(MASKMODEL.newComp('linear', 'add', { x0: .62, y0: .5, x1: .5, y1: .5 }), { space: 'src' });   // the left half
+    const L0 = rd({});
+    const mk = adj => ({ masks: [MASKMODEL.newMask('mix', [lin], Object.assign(defMaskAdj(), adj))] });
+    const dark = rd(mk({ mixL: [0, 0, 0, 0, 0, -100, 0, 0] }));
+    const lumY = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    check('Mask color mixer: Blue luminance darkens blue inside the mask', lumY(dark.blueIn) < lumY(L0.blueIn) - 8, `${lumY(L0.blueIn).toFixed(0)} -> ${lumY(dark.blueIn).toFixed(0)}`);
+    check('...and leaves blue outside the mask, and red inside it, alone', Math.abs(lumY(dark.blueOut) - lumY(L0.blueOut)) < 2 && Math.abs(lumY(dark.redIn) - lumY(L0.redIn)) < 2,
+      `blue outside ${lumY(L0.blueOut).toFixed(0)} -> ${lumY(dark.blueOut).toFixed(0)}, red inside ${lumY(L0.redIn).toFixed(0)} -> ${lumY(dark.redIn).toFixed(0)}`);
+    const grey = rd(mk({ mixS: [-100, 0, 0, 0, 0, 0, 0, 0] }));
+    const sat = c => (Math.max(...c) - Math.min(...c)) / Math.max(1, Math.max(...c));
+    check('Mask color mixer: Red saturation -100 greys red inside the mask', sat(grey.redIn) < sat(L0.redIn) * 0.4 && Math.abs(sat(grey.blueIn) - sat(L0.blueIn)) < 0.05, `${sat(L0.redIn).toFixed(2)} -> ${sat(grey.redIn).toFixed(2)}`);
+    const glob = rd({ hslL: [0, 0, 0, 0, 0, -100, 0, 0] });
+    check('Global color mixer still darkens blue everywhere', lumY(glob.blueOut) < lumY(L0.blueOut) - 8 && Math.abs(lumY(glob.blueIn) - lumY(dark.blueIn)) < 4);
+    gl.deleteTexture(cim.tex);
+  }
+
   // zoomed out, a frame of fine detail averages instead of aliasing (fit view of a 24 MP photo)
   {
     const BW = 2400, BH = 1600, hb = new Uint16Array(BW * BH * 4), one = toHalf(1), lo = toHalf(0.02), hi = toHalf(0.5);

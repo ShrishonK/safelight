@@ -84,6 +84,40 @@ function parseVal(spec, text) {
   return spec.fmt === 'pct' ? n / 100 : n;
 }
 
+/* ---------- colour on the sliders that change colour ----------
+   The track shows what the slider does: Temperature runs blue to yellow,
+   Tint green to magenta, a hue slider through the hues it reaches, a
+   saturation slider from grey to its colour, a luminance slider from dark
+   to light. Tracks that depend on another slider (a grading wheel's
+   saturation takes its hue) are redrawn when it moves. */
+const HSL_CENTERS = [0, 30, 60, 120, 180, 240, 285, 330];
+const hslc = (h, s, l) => `hsl(${((h % 360) + 360) % 360},${s}%,${l}%)`;
+const RAINBOW = 'linear-gradient(90deg,' + [0, 60, 120, 180, 240, 300, 360].map(h => hslc(h, 75, 52)).join(',') + ')';
+function sliderTrack(spec) {
+  const k = spec.k, sc = spec.scope, lbl = String(spec.label || '');
+  const obj = () => { try { return sc() || {}; } catch { return {}; } };
+  // the colour mixer: k is the band index into the H / S / L array
+  if (typeof k === 'number' && k >= 0 && k < 8 && /^(hsl|mask|mix)/.test(spec.grp || 'hsl')) {
+    const h = HSL_CENTERS[k];
+    const kind = spec.mix || (lbl === 'Hue' ? 'H' : lbl === 'Saturation' ? 'S' : lbl === 'Luminance' ? 'L' : null);
+    if (kind === 'H') return `linear-gradient(90deg,${hslc(h - 40, 75, 52)},${hslc(h, 75, 52)},${hslc(h + 40, 75, 52)})`;
+    if (kind === 'S') return `linear-gradient(90deg,hsl(0,0%,52%),${hslc(h, 90, 52)})`;
+    if (kind === 'L') return `linear-gradient(90deg,${hslc(h, 60, 14)},${hslc(h, 70, 50)},${hslc(h, 80, 86)})`;
+    return null;
+  }
+  switch (k) {
+    case 'temp': return 'linear-gradient(90deg,#3f7fe0,#d9dee6,#e8b631)';
+    case 'tint': return 'linear-gradient(90deg,#3fae4a,#dddddd,#c84fb8)';
+    case 'saturation': case 'vibrance': return 'linear-gradient(90deg,hsl(0,0%,40%),hsl(20,25%,55%) 50%,hsl(8,90%,55%))';
+    case 'hue': return 'linear-gradient(90deg,' + [-180, -120, -60, 0, 60, 120, 180].map(d => hslc(30 + d, 75, 52)).join(',') + ')';
+    case 'colorH': case 'shHue': case 'miHue': case 'hiHue': return RAINBOW;
+    case 'colorS': return () => `linear-gradient(90deg,hsl(0,0%,52%),${hslc(+obj().colorH || 0, 85, 52)})`;
+    case 'shSat': case 'miSat': case 'hiSat': { const hk = k.slice(0, 2) + 'Hue'; return () => `linear-gradient(90deg,hsl(0,0%,52%),${hslc(+obj()[hk] || 0, 85, 52)})`; }
+    case 'shLum': case 'miLum': case 'hiLum': return 'linear-gradient(90deg,#111,#888,#f2f2f2)';
+  }
+  return null;
+}
+
 /* spec: {k,label,min,max,step,def,fmt,scope} scope() returns the object holding k */
 function mkSlider(parent, spec) {
   const row = document.createElement('div'); row.className = 'row';
@@ -94,6 +128,8 @@ function mkSlider(parent, spec) {
   const rng = document.createElement('input'); rng.type = 'range';
   rng.min = spec.min; rng.max = spec.max; rng.step = spec.step;
   sr.append(rng); parent.append(row, sr);
+  const track = spec.track !== undefined ? spec.track : sliderTrack(spec);
+  if (track) rng.classList.add('tinted');
 
   const get = () => {
     const o = spec.scope();
@@ -107,10 +143,13 @@ function mkSlider(parent, spec) {
     o[spec.k] = clamp(v, spec.min, spec.max);
     if (spec.onSet) spec.onSet(o[spec.k]);
     c.sync(); requestRender(commit !== false);
+    // tracks that take their colour from this slider (a grading wheel's hue -> its saturation)
+    if (/Hue$|^colorH$/.test(String(spec.k))) for (const x of ctrls) if (x !== c && x.dynTrack) x.sync();
   };
   const c = {
-    spec, sync() {
+    spec, dynTrack: typeof track === 'function', sync() {
       const v = get(); rng.value = v; val.value = fmtVal(spec, v);
+      if (track) { const t = typeof track === 'function' ? track() : track; if (t !== rng._track) { rng._track = t; rng.style.setProperty('--track', t); } }
       row.classList.toggle('mod', Math.abs(v - spec.def) > 1e-6);
     }
   };
@@ -670,7 +709,7 @@ uniform float uVig, uVigF, uVigR, uGrain, uGrainS;
 uniform vec3 uCGs, uCGm, uCGh; uniform float uCGbal; uniform vec3 uCGlum;
 uniform float uHslH[8], uHslS[8], uHslL[8], uHslC[8];
 uniform int uMCount, uShowMask;
-// each mask's adjustments, one row of 10 texels per mask (packMaskParams):
+// each mask's adjustments, one row of 16 texels per mask (packMaskParams):
 //  0 temp/100 tint/100 exposure contrast | 1 highlights shadows whites blacks
 //  2 texture clarity dehaze saturation   | 3 hue/360 sharpness noise moire
 //  4 defringe, colour tint (rgb)         | 5-7 grading sh/mid/hi (rgb offset, lum)
@@ -704,6 +743,7 @@ void main(){
   float nrScale = 1.0, shScale = 1.0;
   vec4 L0 = vec4(0.), L1 = vec4(0.), L2 = vec4(0.), L3 = vec4(0.), L4 = vec4(0.), L5 = vec4(0.), L6 = vec4(0.), L7 = vec4(0.);
   float Lbal = 0.;
+  vec4 Mh0 = vec4(0.), Mh1 = vec4(0.), Ms0 = vec4(0.), Ms1 = vec4(0.), Ml0 = vec4(0.), Ml1 = vec4(0.);   // local colour mixer
   for(int i=0;i<MAXM;i++){
     if(i>=uMCount) break;
     vec4 f8 = MP(8,i);
@@ -715,6 +755,7 @@ void main(){
     if(f8.w < 0.5){ L0 += w*MP(0,i); L1 += w*MP(1,i); L2 += w*MP(2,i); }   // legacy masks: below
     L3 += w*MP(3,i); L4 += w*MP(4,i); L5 += w*MP(5,i); L6 += w*MP(6,i); L7 += w*MP(7,i);
     Lbal += w*MP(9,i).y;
+    Mh0 += w*MP(10,i); Mh1 += w*MP(11,i); Ms0 += w*MP(12,i); Ms1 += w*MP(13,i); Ml0 += w*MP(14,i); Ml1 += w*MP(15,i);
   }
   float nz = L3.z, keepNR = 1. + min(nz, 0.);           // Noise: + smooths more, - less
   float nrL = clamp(uNrL*nrScale*keepNR + max(nz,0.)*0.7, 0.0, 1.0);
@@ -875,12 +916,16 @@ void main(){
     vec3 hs = rgb2hsv(d);
     float H = hs.x*360.;
     float hAdj=0., sAdj=0., lAdj=0.;
+    // the global mixer plus each mask's, weighted by its coverage here
+    float mh[8] = float[8](Mh0.x,Mh0.y,Mh0.z,Mh0.w,Mh1.x,Mh1.y,Mh1.z,Mh1.w);
+    float ms[8] = float[8](Ms0.x,Ms0.y,Ms0.z,Ms0.w,Ms1.x,Ms1.y,Ms1.z,Ms1.w);
+    float ml[8] = float[8](Ml0.x,Ml0.y,Ml0.z,Ml0.w,Ml1.x,Ml1.y,Ml1.z,Ml1.w);
     for(int i=0;i<8;i++){
       float ctr = uHslC[i];
       float dh = abs(H-ctr); dh = min(dh,360.-dh);
       float w = 1.-smoothstep(22.,58.,dh);
       w *= smoothstep(0.03,0.14,hs.y);
-      hAdj += w*uHslH[i]; sAdj += w*uHslS[i]; lAdj += w*uHslL[i];
+      hAdj += w*(uHslH[i]+mh[i]); sAdj += w*(uHslS[i]+ms[i]); lAdj += w*(uHslL[i]+ml[i]);
     }
     if(hAdj!=0.||sAdj!=0.||lAdj!=0.){
       hs.x = fract(hs.x + hAdj*0.00055);
@@ -966,11 +1011,12 @@ float fSh(float e, float a){ return e; } float fBl(float e, float a){ return e; 
 
 /* every mask's adjustments as one row of 10 RGBA32F texels (see FS_FINAL) */
 let _mparTex = null;
-const _mparBuf = new Float32Array(MAXM * 10 * 4);
+const MPAR_W = 16;                                     // texels per mask: 10 sliders + 6 colour mixer
+const _mparBuf = new Float32Array(MAXM * MPAR_W * 4);
 function packMaskParams(masks, n, cg) {
   const b = _mparBuf; b.fill(0);
   for (let i = 0; i < n; i++) {
-    const m = masks[i], a = Object.assign(defMaskAdj(), m.adj), o = i * 40;
+    const m = masks[i], a = Object.assign(defMaskAdj(), m.adj), o = i * MPAR_W * 4;
     const put = (k, v) => b.set(v, o + k * 4);
     const col = a.colorS ? hsv2rgbJS(a.colorH, 1, 1).map(x => (x - 0.5) * a.colorS / 100 * 0.6) : [0, 0, 0];
     put(0, [a.temp / 100, a.tint / 100, a.exposure, a.contrast]);
@@ -983,6 +1029,9 @@ function packMaskParams(masks, n, cg) {
     put(7, cg(a.hiHue, a.hiSat).concat([a.hiLum / 100]));
     put(8, [a.nr, a.sharp, m.helper ? 1 : 0, a.legacyTone ? 1 : 0]);
     put(9, [m.visible === false ? 0 : (m.amount === undefined ? 100 : m.amount) / 100, a.cgBal / 100, 0, 0]);
+    // colour mixer: hue, saturation, luminance for the eight bands, two texels each
+    const band = (arr, k) => { const v = Array.isArray(arr) ? arr : []; put(k, [0, 1, 2, 3].map(j => +v[j] || 0)); put(k + 1, [4, 5, 6, 7].map(j => +v[j] || 0)); };
+    band(a.mixH, 10); band(a.mixS, 12); band(a.mixL, 14);
   }
   gl.activeTexture(gl.TEXTURE11);                       // its own unit: never disturb another binding
   if (!_mparTex) {
@@ -990,10 +1039,10 @@ function packMaskParams(masks, n, cg) {
     gl.bindTexture(gl.TEXTURE_2D, _mparTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 10, MAXM);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, MPAR_W, MAXM);
   }
   gl.bindTexture(gl.TEXTURE_2D, _mparTex);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 10, MAXM, gl.RGBA, gl.FLOAT, b);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MPAR_W, MAXM, gl.RGBA, gl.FLOAT, b);
   return _mparTex;
 }
 
@@ -1284,7 +1333,7 @@ function develop(im, vw, vh, VS_, VO_, forExport, tag) {
 function clearGroup(g) { for (let i = ctrls.length - 1; i >= 0; i--) if (ctrls[i].grp === g) ctrls.splice(i, 1); }
 function sl(parent, k, label, min, max, step, def, fmt, scope, grp) {
   if ((!fmt || fmt === 'f2') && max === 1 && (min === -1 || min === 0)) fmt = 'pct';
-  const c = mkSlider(parent, { k, label, min, max, step, def, fmt: fmt || 'f2', scope: scope || (() => S()) });
+  const c = mkSlider(parent, { k, label, min, max, step, def, fmt: fmt || 'f2', scope: scope || (() => S()), grp });
   c.grp = grp || 'main'; return c;
 }
 
@@ -1354,16 +1403,9 @@ function buildPanels() {
     b.insertAdjacentHTML('beforeend', '<div class="hint">Click to add a point · drag to shape · alt-click removes · double-click the grid resets this channel.</div>');
   });
 
-  mkSection(P, 'Color mixer (HSL)', false, b => {
-    const bar = document.createElement('div'); bar.className = 'grp'; b.append(bar);
-    HSL_BANDS.forEach((n, i) => {
-      const c = document.createElement('div'); c.className = 'chip' + (i === 0 ? ' on' : ''); c.textContent = n.slice(0, 3);
-      c.title = n;
-      c.onclick = () => { A.band = i; [...bar.children].forEach(x => x.classList.remove('on')); c.classList.add('on'); rebuildHSL(); };
-      bar.append(c);
-    });
+  mkSection(P, 'Color mixer', false, b => {
     const host = document.createElement('div'); host.id = 'hslHost'; b.append(host);
-    A.band = 0; rebuildHSL();
+    rebuildHSL();
   });
 
   mkSection(P, 'Color grading', false, b => {
@@ -1454,10 +1496,41 @@ function buildPanels() {
 function rebuildHSL() {
   const host = $('#hslHost'); if (!host) return;
   clearGroup('hsl'); host.innerHTML = '';
-  const i = A.band | 0;
-  sl(host, i, 'Hue', -100, 100, 1, 0, 'int', () => S().hslH, 'hsl');
-  sl(host, i, 'Saturation', -100, 100, 1, 0, 'int', () => S().hslS, 'hsl');
-  sl(host, i, 'Luminance', -100, 100, 1, 0, 'int', () => S().hslL, 'hsl');
+  mixerUI(host, { H: () => S().hslH, S: () => S().hslS, L: () => S().hslL }, 'hsl', MIXUI.main, rebuildHSL);
+}
+
+/* ---------- the colour mixer, for the photo and for each mask ----------
+   Two ways to work, as in Lightroom: one colour at a time (its Hue,
+   Saturation and Luminance), or one property across all eight colours. */
+const MIX_DOT = ['#e5484d', '#f08c35', '#e9c53a', '#4caf50', '#3fc1c9', '#3b82f6', '#8b5cf6', '#e04fa3'];
+const MIXUI = { main: { view: 'color', band: 0 }, mask: { view: 'color', band: 0 } };
+function mixerUI(host, arrs, grp, st, rebuild) {
+  const views = [['color', 'By color'], ['H', 'Hue'], ['S', 'Saturation'], ['L', 'Luminance']];
+  const bar = document.createElement('div'); bar.className = 'grp mixviews'; host.append(bar);
+  for (const [k, t] of views) {
+    const c = document.createElement('div'); c.className = 'chip' + (st.view === k ? ' on' : ''); c.textContent = t;
+    c.onclick = () => { st.view = k; rebuild(); };
+    bar.append(c);
+  }
+  const names = { H: 'Hue', S: 'Saturation', L: 'Luminance' };
+  if (st.view === 'color') {
+    const bands = document.createElement('div'); bands.className = 'grp mixbands'; host.append(bands);
+    HSL_BANDS.forEach((n, i) => {
+      const c = document.createElement('div'); c.className = 'chip mixband' + (i === (st.band | 0) ? ' on' : ''); c.title = n;
+      c.innerHTML = `<i style="background:${MIX_DOT[i]}"></i>${n.slice(0, 3)}`;
+      c.onclick = () => { st.band = i; rebuild(); };
+      bands.append(c);
+    });
+    const i = st.band | 0;
+    for (const k of ['H', 'S', 'L']) sl(host, i, names[k], -100, 100, 1, 0, 'int', arrs[k], grp);
+  } else {
+    HSL_BANDS.forEach((n, i) => {
+      mkSlider(host, { k: i, label: n, min: -100, max: 100, step: 1, def: 0, fmt: 'int', scope: arrs[st.view], grp: 'mix', mix: st.view }).grp = grp;
+      const row = host.lastElementChild && host.lastElementChild.previousElementSibling;
+      const lab = row && row.querySelector('label');
+      if (lab) lab.insertAdjacentHTML('afterbegin', `<i class="mixdot" style="background:${MIX_DOT[i]}"></i>`);
+    });
+  }
 }
 
 /* ---------------- masks ---------------- */

@@ -78,7 +78,13 @@ open instantly.
   texture, clarity, dehaze, vibrance, saturation.
 - **Tone curve** — RGB plus per-channel R/G/B, click to add points, monotone spline so it
   never overshoots, histogram behind the grid, updates as you drag.
-- **Color mixer** — hue, saturation and luminance for eight colour bands.
+- **Color mixer** — change only certain colours: hue, saturation and luminance for eight colour
+  bands (red, orange, yellow, green, aqua, blue, purple, magenta), one colour at a time (**By
+  color**) or one property across all eight (**Hue**, **Saturation**, **Luminance**). Separate from
+  colour grading, which tints by brightness rather than by colour. Every mask has one too.
+- **Sliders show their colours** — Temperature runs blue to yellow, Tint green to magenta, the mixer's
+  sliders through each colour's hues, from grey to that colour, and from dark to light; colour
+  grading's saturation takes the colour of its hue.
 - **Color grading** — separate hue/saturation for shadows, midtones, highlights, plus balance.
 - **Detail** — sharpening with radius and a detail threshold that protects stars, luminance
   and colour noise reduction.
@@ -168,7 +174,8 @@ and **Show luminance/depth map** to see what they're reading.
 **Local adjustments** — each mask has the full set: Temperature, Tint, Exposure, Contrast, Highlights,
 Shadows, Whites, Blacks, Texture, Clarity, Dehaze, Hue, Saturation, Color (a tint that keeps the
 brightness), Sharpness, Noise, Moiré and Defringe, plus its own colour grading (shadows, midtones,
-highlights, balance). They work as per-pixel parameters: each mask's sliders are weighted by its
+highlights, balance) and its own **colour mixer** (darken only the blues of a sky, or calm only the
+reds and oranges of a face). They work as per-pixel parameters: each mask's sliders are weighted by its
 coverage and **Amount** (0–200%, scaling every slider at once) and summed, so overlapping masks add
 up, and a local Highlights or Clarity is the same edge-aware operation as the global one. Star (☆)
 the sliders you use to see only them under **★ Favorites**; **Reorder** lets you drag them into your
@@ -222,7 +229,7 @@ worked out from the camera's own as-shot white), the Basic and Presence sliders,
 colour mixer, colour grading, detail, vignette, grain, crop and rotation, and masks — linear and
 radial gradients, brush strokes, luminance ranges, and Subject / Background / Sky, which carry no
 pixels: Lightroom works them out again with its own AI. People parts, Objects, colour and depth
-ranges and a mask's colour grading have no Lightroom equivalent Safelight can write; the export
+ranges and a mask's colour grading or colour mixer have no Lightroom equivalent Safelight can write; the export
 says which masks it left out. The two apps' slider maths differ, so the look is close rather than
 identical. `File → Save as Lightroom preset…` saves the current look as a Camera Raw preset `.xmp`
 (without crop and white balance, which belong to a photo).

@@ -269,6 +269,7 @@
     o.LocalCurveRefineSaturation = '100';
     // what a Lightroom mask has no slider for
     if (['shSat', 'miSat', 'hiSat', 'shLum', 'miLum', 'hiLum'].some(k => Math.abs(v(k)) > 1e-6)) skipped.push('colour grading');
+    if (['mixH', 'mixS', 'mixL'].some(k => Array.isArray(a[k]) && a[k].some(x => Math.abs(+x || 0) > 1e-6))) skipped.push('color mixer (Lightroom masks have none)');
     if (Math.abs(v('nr') - 1) > 1e-6 && a.nr !== undefined) skipped.push('noise (1.11 multiplier)');
     return { o, skipped };
   }
