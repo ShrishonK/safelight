@@ -864,6 +864,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       case 'export': exportDialog('current'); break;
       case 'export-all': exportDialog('all'); break;
       case 'export-selected': exportDialog('selected'); break;
+      case 'export-lr': exportForLightroomDialog(); break;
+      case 'save-lr-preset': saveLightroomPreset(); break;
       case 'convert-raw': convertRaw(); break;
       case 'select-subject': aiCreate('ai.subject'); break;
       case 'save-sidecar': saveSidecar(); break;

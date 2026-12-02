@@ -208,6 +208,25 @@ mask's settings to it straight away. Pasting settings does the same. Brushed mas
 (picked with a click on one photo) stay with their photo. Applying a second preset replaces the
 masks the first one brought; masks you made yourself are kept.
 
+**Handing edits to someone in Lightroom** — `File → Export for Lightroom…` (`Ctrl+Alt+E`) writes
+each photo the way Lightroom (Classic or desktop) reads edits, into a folder you choose:
+
+| photo | goes out as |
+| --- | --- |
+| raw (ARW, CR3, NEF…) | the original, copied, with a `<name>.xmp` sidecar beside it |
+| denoised `.fedr`, PNG, TIFF, WebP | a linear DNG (the pixels before any edit, denoise included) with the edits inside |
+| JPEG | the original with the edits inside |
+
+Import that folder in Lightroom and every edit is a live slider: white balance (as Kelvin and tint,
+worked out from the camera's own as-shot white), the Basic and Presence sliders, tone curve,
+colour mixer, colour grading, detail, vignette, grain, crop and rotation, and masks — linear and
+radial gradients, brush strokes, luminance ranges, and Subject / Background / Sky, which carry no
+pixels: Lightroom works them out again with its own AI. People parts, Objects, colour and depth
+ranges and a mask's colour grading have no Lightroom equivalent Safelight can write; the export
+says which masks it left out. The two apps' slider maths differ, so the look is close rather than
+identical. `File → Save as Lightroom preset…` saves the current look as a Camera Raw preset `.xmp`
+(without crop and white balance, which belong to a photo).
+
 **Getting through a shoot** — filmstrip on the left, arrow keys to move, `⌥⌘C` / `⌥⌘V` to copy
 settings between frames, `⇧1`–`⇧9` to save a look and `1`–`9` to apply it. Presets survive
 restarts. Export one photo with a save dialog, or the whole roll into a folder.
@@ -289,6 +308,9 @@ renderer/gpuhost.js       the batch's GPU runtime in a frame of its own, rebuilt
 renderer/denoiseworker.js the neural denoiser in a worker, so a long batch never blocks the interface
 renderer/fedrworker.js    unpacks compressed .fedr files off the interface thread
 renderer/rawdecode.js     raw -> linear half floats with LibRaw (dcraw as fallback), for the worker and the page
+renderer/lrexport.js      Safelight settings -> Lightroom / Camera Raw crs: XMP (sidecars, presets, JPEG APP1)
+renderer/dngwrite.js      linear DNG writer (16-bit, sRGB-primaries colour matrix, XMP inside)
+renderer/lrexportui.js    File > Export for Lightroom and Save as Lightroom preset
 renderer/vendor/libraw/   LibRaw 0.22.1 as WebAssembly (libraw-wasm-nothread), its licences; tools/vendor-libraw.mjs rebuilds it
 renderer/vendor/     dcraw compiled to JavaScript (patched; see the note at the top of dcraw.js), the fallback decoder
 tools/rawprep.py     fallback converter if a camera the bundled decoder doesn't know shows up
